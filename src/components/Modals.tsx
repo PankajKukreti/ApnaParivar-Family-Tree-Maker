@@ -1248,6 +1248,8 @@ interface PrintPreviewModalProps {
   initialScope: 'full' | 'direct';
   onPrintNow: (scope: 'full' | 'direct') => void;
   onDownloadBackup: () => void;
+  /** Save the tree as one picture (PNG) for WhatsApp */
+  onSaveImage?: () => void;
   onClose: () => void;
 }
 
@@ -1258,8 +1260,10 @@ export function PrintPreviewModal({
   initialScope,
   onPrintNow,
   onDownloadBackup,
+  onSaveImage,
   onClose,
 }: PrintPreviewModalProps) {
+  const [paper, setPaper] = useState<'a4' | 'a3'>('a4');
   const [scope, setScope] = useState<'full' | 'direct'>(
     initialScope === 'direct' && selection.selectedId ? 'direct' : 'full'
   );
@@ -1288,7 +1292,7 @@ export function PrintPreviewModal({
   const handleDownloadPdf = async () => {
     setPdfBusy(true);
     try {
-      const { filename, pageCount } = await downloadFamilyTreePdf(data, generations, selection, scope);
+      const { filename, pageCount } = await downloadFamilyTreePdf(data, generations, selection, scope, paper);
       setPdfMessage(`Saved ${filename} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'})`);
       window.setTimeout(() => setPdfMessage(null), 4000);
     } catch {
@@ -1329,7 +1333,32 @@ export function PrintPreviewModal({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Paper size" className="flex items-center rounded-xl border border-[#E5E5E0] p-0.5 text-xs font-medium">
+              {(['a4', 'a3'] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  aria-pressed={paper === sz}
+                  onClick={() => setPaper(sz)}
+                  title={sz === 'a4' ? 'Normal paper' : 'Big paper (fewer pages)'}
+                  className={`min-h-[36px] px-3 rounded-lg cursor-pointer ${
+                    paper === sz ? 'bg-[#1C1917] text-white' : 'text-[#1C1917] hover:bg-[#F7F7F5]'
+                  }`}
+                >
+                  {sz.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            {onSaveImage && (
+              <button
+                type="button"
+                onClick={onSaveImage}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                Save as image
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onPrintNow(scope)}
@@ -1345,7 +1374,7 @@ export function PrintPreviewModal({
               className="min-h-[40px] px-4 py-2 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              {pdfBusy ? 'Creating PDF...' : 'Download A4 PDF'}
+              {pdfBusy ? 'Creating PDF...' : `Download PDF (${paper.toUpperCase()})`}
             </button>
           </div>
         </div>
@@ -1408,8 +1437,7 @@ export function PrintPreviewModal({
                           .filter(Boolean);
                         const relWord = p.gender === 'female' ? 'Daughter of' : p.gender === 'male' ? 'Son of' : 'Child of';
                         const isSelf = p.id === selection.selectedId;
-                        const refCode = `${row.gen}${String.fromCharCode(65 + (pIdx % 26))}`;
-                        const prefix = [`[${refCode}]`, p.isLate ? 'LATE' : '', p.title ? p.title.toUpperCase() : '']
+                        const prefix = [p.isLate ? 'LATE' : '', p.title ? p.title.toUpperCase() : '']
                           .filter(Boolean)
                           .join(' · ');
                         return (

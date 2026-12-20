@@ -23,19 +23,8 @@ export function setCompactCards(on: boolean): void {
   COUPLE_PAD = on ? 4 : 8;
 }
 
-/** Big families (60+ people) open folded: only the top 3 generations are shown, tap + to open a branch */
+/** Big families (60+ people) get compact names-only chips and wrapped rows */
 export const BIG_FAMILY_SIZE = 60;
-export function getStartFoldedUnionIds(data: FamilyTreeData): Set<string> {
-  const folded = new Set<string>();
-  if (Object.keys(data.people).length < BIG_FAMILY_SIZE) return folded;
-  const gens = computeGenerations(data);
-  for (const u of Object.values(data.unions)) {
-    if (u.childrenIds.length === 0) continue;
-    const g = Math.min(...u.partnerIds.map((pid) => gens[pid] || 1));
-    if (g >= 3) folded.add(u.id);
-  }
-  return folded;
-}
 export const CANVAS_PAD_X = 248; // comfortable room on left so 1st/2nd/3rd/4th Gen never clips
 export const CANVAS_PAD_TOP = 132; // space above root for editable family ribbon
 export const CANVAS_PAD_BOTTOM = 110;

@@ -177,6 +177,7 @@ export function SpreadsheetImportModal({
                   <thead className="bg-[#F7F7F4] text-[#57544F] font-semibold border-b border-[#E5E5E0]">
                     <tr>
                       <th className="py-2.5 px-2.5 w-10">Use</th>
+                      <th className="py-2.5 px-2.5 w-14" title="Only needed when two people share a name">No.</th>
                       <th className="py-2.5 px-2.5">Name</th>
                       <th className="py-2.5 px-2.5 w-24">Gender</th>
                       <th className="py-2.5 px-2.5">Father</th>
@@ -209,6 +210,16 @@ export function SpreadsheetImportModal({
                               onChange={(e) => updateRow(idx, { skip: !e.target.checked })}
                               aria-label={`Include row ${r.rowNumber}`}
                               className="w-4 h-4 accent-[#14532D] mt-1.5 cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-2 px-2.5 align-top">
+                            <input
+                              type="text"
+                              value={r.personNo}
+                              disabled={r.skip}
+                              onChange={(e) => updateRow(idx, { personNo: e.target.value })}
+                              aria-label={`No. for row ${r.rowNumber}`}
+                              className="w-12 px-1.5 py-1 rounded-lg border border-[#E5E5E0] bg-white text-xs tabular-nums"
                             />
                           </td>
                           <td className="py-2 px-2.5 align-top">

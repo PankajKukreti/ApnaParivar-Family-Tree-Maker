@@ -391,25 +391,6 @@ export function loadNamesOnly(): boolean | null {
   }
 }
 
-/** Remembers which branches are folded, so the tree opens the way it was left */
-const FOLDED_KEY = 'family_tree_v1_folded_branches';
-export function loadFoldedBranches(): string[] | null {
-  try {
-    const v = localStorage.getItem(FOLDED_KEY);
-    if (v === null) return null;
-    const arr: unknown = JSON.parse(v);
-    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : null;
-  } catch {
-    return null;
-  }
-}
-export function saveFoldedBranches(ids: string[]): void {
-  try {
-    localStorage.setItem(FOLDED_KEY, JSON.stringify(ids));
-  } catch {
-    /* ignore */
-  }
-}
 export function saveNamesOnly(on: boolean): void {
   try {
     localStorage.setItem(COMPACT_KEY, on ? '1' : '0');

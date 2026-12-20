@@ -1,3 +1,4 @@
+import { loadPreparedFor } from './storage';
 import { FamilyTreeData } from '../types/family';
 import {
   CARD_HEIGHT,
@@ -229,6 +230,22 @@ export async function downloadFamilyTreePng(
   ctx.fillStyle = '#78746E';
   ctx.font = '500 11px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('Created with ApnaParivar: Family Tree Maker · Made by Pankaj Kukreti', padX, totalH - 22);
+
+  // "Chart prepared for" details, bottom right (same as the PDF)
+  const preparedLines = loadPreparedFor()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  if (preparedLines.length > 0) {
+    ctx.textAlign = 'right';
+    preparedLines.forEach((ln, i) => {
+      ctx.fillStyle = i === 0 ? '#1C1917' : '#57534E';
+      ctx.font = `${i === 0 ? 600 : 400} 11px "Plus Jakarta Sans", system-ui, sans-serif`;
+      ctx.fillText(ln, totalW - padX, totalH - 22 - (preparedLines.length - 1 - i) * 15);
+    });
+    ctx.textAlign = 'left';
+  }
 
   const safeTitle = (data.treeTitle || 'family-tree')
     .toLowerCase()

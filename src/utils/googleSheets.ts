@@ -261,7 +261,7 @@ export function serializeTreeToRows(tree: FamilyTreeData): string[][] {
   rows.push([
     '__UNIONS__',
     JSON.stringify(tree.unions),
-    '',
+    tree.treeSubtitle || '', // line under the title (e.g. family origin)
     '',
     '',
     '',
@@ -312,6 +312,7 @@ export async function loadTreeFromSheetTab(
   const notes: string[] = [];
   let unionsMap: Record<string, Union> = {};
   let detectedTitle = sanitizeText(tabName, 60) || 'Family Tree';
+  let detectedSubtitle = '';
   let latestUpdatedAt: string | null = null;
   const people: Record<string, Person> = {};
   const manualLinks: Array<{
@@ -336,6 +337,7 @@ export async function loadTreeFromSheetTab(
       }
       if (r[16]) detectedTitle = sanitizeText(r[16], 60) || detectedTitle;
       if (r[17]) latestUpdatedAt = r[17];
+      if (r[2]) detectedSubtitle = sanitizeText(r[2], 120);
       continue;
     }
 
@@ -469,6 +471,7 @@ export async function loadTreeFromSheetTab(
   return {
     tree: {
       treeTitle: detectedTitle,
+      ...(detectedSubtitle ? { treeSubtitle: detectedSubtitle } : {}),
       version: 1,
       updatedAt: latestUpdatedAt || new Date().toISOString(),
       people,

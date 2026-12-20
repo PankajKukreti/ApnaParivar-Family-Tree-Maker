@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Minus, Plus, HelpCircle } from 'lucide-react';
+import { Minus, Plus, HelpCircle } from 'lucide-react';
 import { FamilyTreeData } from '../types/family';
 import {
+  BIG_FAMILY_SIZE,
   BranchTheme,
   CARD_HEIGHT,
   CARD_WIDTH,
@@ -40,14 +41,13 @@ interface TreeCanvasProps {
   namesOnly?: boolean;
   onToggleNamesOnly?: () => void;
   onRenameSubtitle?: (text: string) => void;
-  onOpenAllBranches?: () => void;
-  onFoldBackBranches?: () => void;
-  /** One click opens this branch and everything below it */
-  onOpenBranch?: (unionId: string) => void;
+  /** "Chart prepared for" details shown at the bottom right of the chart */
+  preparedFor?: string;
+  onChangePreparedFor?: (text: string) => void;
 }
 
-const MIN_ZOOM = 0.35;
-const MAX_ZOOM = 2.0;
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 3.0;
 
 export function TreeCanvas({
   data,
@@ -71,9 +71,8 @@ export function TreeCanvas({
   namesOnly,
   onToggleNamesOnly,
   onRenameSubtitle,
-  onOpenAllBranches,
-  onFoldBackBranches,
-  onOpenBranch,
+  preparedFor,
+  onChangePreparedFor,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -92,6 +91,8 @@ export function TreeCanvas({
   const homeViewRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const didDragMoveRef = useRef(false);
+  const [isWheeling, setIsWheeling] = useState(false);
+  const wheelTimerRef = useRef<number | null>(null);
   const hasAutoFittedRef = useRef(false);
   const pinchRef = useRef<{ dist: number; zoom: number; cx: number; cy: number } | null>(null);
   const selectedIdRef = useRef<string | null>(selection.selectedId);
@@ -151,9 +152,9 @@ export function TreeCanvas({
     const usableH = Math.max(vh - 168, 220);
     const scaleX = (vw - 96) / Math.max(layout.width, 1);
     const scaleY = usableH / Math.max(layout.height, 1);
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(0.98, Math.min(scaleX, scaleY)));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(scaleX, scaleY)));
     const nextX = Math.max(16, (vw - layout.width * nextZoom) / 2);
-    const nextY = Math.max(72, 72 + (usableH - layout.height * nextZoom) / 2);
+    const nextY = 64; // just under the top bar — no empty band above the tree
     const clamped = clampPan(nextX, nextY, nextZoom);
     homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: nextZoom };
     setZoom(nextZoom);
@@ -269,9 +270,15 @@ export function TreeCanvas({
     if (!vp) return;
 
     const handleWheel = (e: WheelEvent) => {
+      // No animation while the hand is moving — the canvas follows instantly (Figma-style)
+      setIsWheeling(true);
+      if (wheelTimerRef.current) window.clearTimeout(wheelTimerRef.current);
+      wheelTimerRef.current = window.setTimeout(() => setIsWheeling(false), 180);
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const factor = e.deltaY > 0 ? 0.9 : 1.1;
+        // Zoom speed follows the gesture: gentle pinch = small step, fast scroll = big step
+        const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        const factor = Math.min(1.5, Math.max(0.67, Math.exp(-dy * 0.0022)));
         zoomAtPoint(zoomRef.current * factor, e.clientX, e.clientY);
       } else {
         e.preventDefault();
@@ -337,8 +344,10 @@ export function TreeCanvas({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const isMiddle = e.button === 1;
-    const hitButton = Boolean((e.target as HTMLElement).closest('button'));
-    if (!effectiveHand && !isMiddle && hitButton) return;
+    const target = e.target as HTMLElement;
+    const hitButton = Boolean(target.closest('button'));
+    const onNameChip = Boolean(target.closest('.member-card-wrapper'));
+    if (!effectiveHand && !isMiddle && hitButton && !onNameChip) return;
     didDragMoveRef.current = false;
     setIsDragging(true);
     dragStartRef.current = { x: e.clientX, y: e.clientY, px: panRef.current.x, py: panRef.current.y };
@@ -382,6 +391,14 @@ export function TreeCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
+      onClickCapture={(e) => {
+        // A drag that started on a name chip must not also select it
+        if (didDragMoveRef.current) {
+          e.stopPropagation();
+          e.preventDefault();
+          didDragMoveRef.current = false;
+        }
+      }}
       onClick={handleCanvasClick}
       onDoubleClick={handleDoubleClick}
       className={`dot-canvas fixed inset-0 w-screen h-screen overflow-hidden touch-none select-none smooth-500 ${
@@ -400,7 +417,7 @@ export function TreeCanvas({
           height: `${layout.height}px`,
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: '0 0',
-          transition: isDragging ? 'none' : 'transform 550ms ease-in-out',
+          transition: isDragging || isWheeling ? 'none' : 'transform 320ms ease-out',
         }}
         className="relative"
       >
@@ -458,9 +475,6 @@ export function TreeCanvas({
               }`}
             >
               {data.treeTitle || 'Family Tree'}
-              <span className="ml-2.5 align-middle font-sans text-xs font-medium text-[#78746E]">
-                {Object.keys(data.people).length} {Object.keys(data.people).length === 1 ? 'person' : 'people'}
-              </span>
             </button>
           )}
           {/* Optional line under the title (e.g. family origin) — editable in Edit Mode */}
@@ -484,7 +498,7 @@ export function TreeCanvas({
         </div>
 
         {/* Dynamic Relative Row Labels on left margin (padded comfortably so never clipped) */}
-        {layout.rowYs.map(({ gen, y }) => {
+        {Object.keys(data.people).length < BIG_FAMILY_SIZE && layout.rowYs.map(({ gen, y }) => {
           const label = selection.rowLabelByGen[gen]?.title || `Gen ${gen}`;
           const isSelectedRow = selection.selectedGen === gen;
           return (
@@ -547,7 +561,8 @@ export function TreeCanvas({
               hasSelection &&
               selection.highlightedUnionIds.has(c.unionId) &&
               selection.highlightedPersonIds.has(c.childId);
-            const arrowColor = active ? '#14532D' : '#57534E';
+            const faded = hasSelection && !active;
+            const arrowColor = active ? '#14532D' : faded ? '#E4E1DB' : '#57534E';
             const arrowY = c.toY;
             // Arrow points down into the chip, or right when the line enters from the side (wrapped rows)
             const arrowD = c.points
@@ -556,7 +571,7 @@ export function TreeCanvas({
             return (
               <g
                 key={`${c.unionId}_${c.childId}`}
-                style={{ opacity: hasSelection ? (active ? 1 : 0.2) : 0.72 }}
+                style={{ opacity: hasSelection ? 1 : 0.72 }}
                 className="smooth-650"
               >
                 <path
@@ -638,65 +653,40 @@ export function TreeCanvas({
           })}
         </svg>
 
-        {/* Collapse / Expand junction dots */}
-        {layout.bridges
-          .filter((b) => b.hasChildren)
-          .map((b) => {
-            const isCollapsed = collapsedUnionIds.has(b.unionId);
-            return (
-              <button
-                key={`toggle_${b.unionId}`}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleCollapse(b.unionId);
-                }}
-                title={isCollapsed ? 'Show children' : 'Hide children'}
-                aria-label={isCollapsed ? 'Show children' : 'Hide children'}
-                style={{
-                  left: `${b.midX - 16}px`,
-                  top: `${b.anchorBottomY - 16}px`,
-                }}
-                className="absolute z-20 w-[32px] h-[32px] rounded-full bg-white border border-[#A8A29E] text-[#44403C] hover:border-[#14532D] hover:text-[#14532D] flex items-center justify-center shadow-xs cursor-pointer smooth-500"
-              >
-                {isCollapsed ? (
-                  <ChevronRight className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </button>
-            );
-          })}
-
-        {/* Folded branch: big one-click "Show N more" button as wide as the couple */}
-        {layout.bridges
-          .filter((b) => b.hasChildren && b.isCollapsed && b.hiddenDescendantCount > 0)
-          .map((b) => {
-            const w = b.x2 > b.x1 ? b.x2 - b.x1 + CARD_WIDTH * 2 : CARD_WIDTH;
-            const top = b.anchorBottomY + 26;
-            return (
-              <React.Fragment key={`more_${b.unionId}`}>
-                <div
-                  aria-hidden="true"
-                  style={{ left: `${b.midX - 1}px`, top: `${b.anchorBottomY + 16}px`, height: '10px' }}
-                  className="absolute z-10 w-[2px] bg-[#A8A29E] pointer-events-none"
-                />
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (onOpenBranch) onOpenBranch(b.unionId);
-                    else onToggleCollapse(b.unionId);
-                  }}
-                  style={{ left: `${b.midX - w / 2}px`, top: `${top}px`, width: `${w}px` }}
-                  className="absolute z-20 h-10 rounded-xl bg-white border-2 border-[#14532D]/60 text-[#14532D] text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:bg-[#F2F8F4] hover:border-[#14532D] cursor-pointer smooth-500"
-                >
-                  <ChevronDown className="w-4 h-4" />
-                  Show {b.hiddenDescendantCount} more
-                </button>
-              </React.Fragment>
-            );
-          })}
+        {/* "Chart prepared for" card — bottom right of the chart; editable in Edit Mode */}
+        {(preparedFor || (isEditMode && onChangePreparedFor)) && (
+          <div
+            style={{ left: `${Math.max(16, layout.width - 400)}px`, top: `${layout.height - 96}px`, width: '384px' }}
+            className="absolute z-10"
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => isEditMode && e.stopPropagation()}
+          >
+            {isEditMode && onChangePreparedFor ? (
+              <textarea
+                rows={3}
+                defaultValue={preparedFor || ''}
+                key={preparedFor || ''}
+                maxLength={400}
+                aria-label="Chart prepared for"
+                placeholder={'Chart prepared for: Name\nAddress\nPhone · Email'}
+                onBlur={(e) => onChangePreparedFor(e.target.value)}
+                className="w-full rounded-xl border border-dashed border-[#14532D]/45 bg-white/90 px-3 py-2 text-[11px] leading-snug text-right text-[#44403C] resize-none focus:outline-none focus:border-[#14532D]"
+              />
+            ) : (
+              <div className="text-right text-[11px] leading-snug text-[#57534E]">
+                {preparedFor!
+                  .split(/\r?\n/)
+                  .filter((l) => l.trim())
+                  .slice(0, 4)
+                  .map((l, i) => (
+                    <p key={i} className={i === 0 ? 'font-semibold text-[#1C1917]' : ''}>
+                      {l}
+                    </p>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Member Cards */}
         {Object.values(layout.positions).map((pos) => {
@@ -775,36 +765,33 @@ export function TreeCanvas({
         className="fixed bottom-4 right-4 z-30 flex items-center gap-2 no-print"
         onClick={(e) => e.stopPropagation()}
       >
-        {onOpenAllBranches && (
-          <button
-            type="button"
-            onClick={onOpenAllBranches}
-            title="Open every branch of the tree"
-            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
-          >
-            Open whole tree
-          </button>
-        )}
-        {onFoldBackBranches && (
-          <button
-            type="button"
-            onClick={onFoldBackBranches}
-            title="Close branches back to the top 3 generations"
-            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
-          >
-            Fold back
-          </button>
-        )}
         {onToggleNamesOnly && (
-          <button
-            type="button"
-            onClick={onToggleNamesOnly}
-            aria-pressed={Boolean(namesOnly)}
-            title={namesOnly ? 'Show photos on cards' : 'Show names only (smaller cards)'}
-            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+          <div
+            role="group"
+            aria-label="Card style"
+            className="floating-pill h-11 rounded-full p-1 flex items-center text-xs font-medium"
           >
-            {namesOnly ? 'Show photos' : 'Names only'}
-          </button>
+            <button
+              type="button"
+              aria-pressed={!namesOnly}
+              onClick={() => namesOnly && onToggleNamesOnly()}
+              className={`h-9 px-3.5 rounded-full cursor-pointer smooth-500 ${
+                !namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'
+              }`}
+            >
+              With photos
+            </button>
+            <button
+              type="button"
+              aria-pressed={Boolean(namesOnly)}
+              onClick={() => !namesOnly && onToggleNamesOnly()}
+              className={`h-9 px-3.5 rounded-full cursor-pointer smooth-500 ${
+                namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'
+              }`}
+            >
+              Names only
+            </button>
+          </div>
         )}
 
         <div className="floating-pill h-11 rounded-full px-1 flex items-center">
@@ -814,7 +801,7 @@ export function TreeCanvas({
               const vp = viewportRef.current;
               const cx = vp ? vp.clientWidth / 2 : window.innerWidth / 2;
               const cy = vp ? vp.clientHeight / 2 : window.innerHeight / 2;
-              zoomAtPoint(zoom - 0.14, cx, cy);
+              zoomAtPoint(zoom / 1.25, cx, cy);
             }}
             aria-label="Zoom out"
             title="Zoom out"
@@ -836,7 +823,7 @@ export function TreeCanvas({
               const vp = viewportRef.current;
               const cx = vp ? vp.clientWidth / 2 : window.innerWidth / 2;
               const cy = vp ? vp.clientHeight / 2 : window.innerHeight / 2;
-              zoomAtPoint(zoom + 0.14, cx, cy);
+              zoomAtPoint(zoom * 1.25, cx, cy);
             }}
             aria-label="Zoom in"
             title="Zoom in"

@@ -8,6 +8,9 @@ import {
   getParentIds,
   getSpouseSummary,
   ordinal,
+  COMPACT_CARDS,
+  BIG_FAMILY_SIZE,
+  formatFullName,
 } from './lineage';
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
 import { loadPreparedFor } from './storage';
@@ -190,16 +193,41 @@ export async function downloadFamilyTreePdf(
   data: FamilyTreeData,
   generations: Record<string, number>,
   selection: SelectionContext,
-  scope: 'full' | 'direct'
+  scope: 'full' | 'direct',
+  paper: 'a4' | 'a3' = 'a4'
 ): Promise<{ filename: string; pageCount: number }> {
   const { pdfTitle, rows, totalCount } = buildEditorialRows(data, generations, selection, scope);
+  // Compact list (2 readable lines per person, no photo) for big families or "Names only" view
+  const compact = COMPACT_CARDS || Object.keys(data.people).length >= BIG_FAMILY_SIZE;
+
+  // Compact list: someone who married into the family and has no details of their own is shown
+  // on their spouse's line ("Wife: Late Jabbu Devi") instead of repeating as a separate entry
+  if (compact) {
+    const spousesOf = (id: string) =>
+      Object.values(data.unions)
+        .filter((u) => u.partnerIds.length === 2 && u.partnerIds.includes(id))
+        .map((u) => u.partnerIds.find((pid) => pid !== id)!)
+        .filter((pid) => Boolean(data.people[pid]));
+    const shownOnSpouseLine = (p: Person) =>
+      !p.parentUnionId &&
+      p.id !== selection.selectedId &&
+      !p.nickname &&
+      !p.hometown &&
+      !p.birthDate &&
+      !p.deathYear &&
+      spousesOf(p.id).some((sid) => Boolean(data.people[sid].parentUnionId));
+    rows.forEach((r) => {
+      r.people = r.people.filter((p) => !shownOnSpouseLine(p));
+    });
+    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].people.length === 0) rows.splice(i, 1);
+  }
 
   // Pre-crop circular avatars in parallel (safe fallback to minimal vector profile icon)
   const avatarCache: Record<string, string | null> = {};
   const allPeople = rows.flatMap((r) => r.people);
   await Promise.all(
     allPeople.map(async (p) => {
-      const src = getResolvedPhotoUrl(p);
+      const src = compact ? null : getResolvedPhotoUrl(p); // compact list has no photos
       avatarCache[p.id] = src ? await renderCircularAvatarDataUrl(src) : null;
     })
   );
@@ -223,7 +251,7 @@ export async function downloadFamilyTreePdf(
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: 'a4',
+    format: paper,
     compress: true,
   });
 
@@ -241,10 +269,10 @@ export async function downloadFamilyTreePdf(
     (rows as EditorialRow[] & { refById?: Record<string, string> }).refById || {};
 
   // Grid & real measured vertical metrics (guaranteed zero overlap!)
-  const COLS = 3;
-  const COL_GAP = 7;
-  const ENTRY_H = 22.8;
-  const ENTRY_GAP_Y = 3.2;
+  const COLS = compact ? (paper === 'a3' ? 6 : 4) : paper === 'a3' ? 4 : 3;
+  const COL_GAP = compact ? 6 : 7;
+  const ENTRY_H = compact ? 9 : 22.8;
+  const ENTRY_GAP_Y = compact ? 0.8 : 3.2;
   const SECTION_HEADER_H = 9.5;
   const SECTION_BOTTOM_PAD = 5.5;
   const BODY_TOP = 32.5;
@@ -454,6 +482,48 @@ export async function downloadFamilyTreePdf(
           doc.setDrawColor(232, 230, 224);
           doc.setLineWidth(0.2);
           doc.line(ex, ey + ENTRY_H, ex + colW, ey + ENTRY_H);
+        }
+
+        if (compact) {
+          // Line 1: generation colour dot + full name (10 pt, readable)
+          const [cr, cg, cb] = genColor(row.gen);
+          doc.setFillColor(cr, cg, cb);
+          doc.circle(ex + 1.2, ey + 3.1, 0.8, 'F');
+          doc.setFont('times', 'bold');
+          doc.setFontSize(10);
+          doc.setTextColor(p.isLate ? 92 : 28, p.isLate ? 58 : 25, p.isLate ? 58 : 23);
+          const nm = p.nickname ? `${formatFullName(p)} (${p.nickname})` : formatFullName(p);
+          doc.text(truncateText(doc, nm, colW - 4), ex + 3.4, ey + 4.2);
+          // Line 2 (7.5 pt): parent · spouse · city · years — only what exists
+          const parentIdsC = getParentIds(data, p.id);
+          const parentC = parentIdsC
+            .map((pid) => data.people[pid])
+            .filter(Boolean)
+            .sort((a, b) => (a!.gender === 'male' ? -1 : 0) - (b!.gender === 'male' ? -1 : 0))[0];
+          const relC = p.gender === 'female' ? 'Daughter of' : p.gender === 'male' ? 'Son of' : 'Child of';
+          const spouseNames = Object.values(data.unions)
+            .filter((u) => u.partnerIds.length === 2 && u.partnerIds.includes(p.id))
+            .map((u) => data.people[u.partnerIds.find((pid) => pid !== p.id)!])
+            .filter(Boolean)
+            .map((sp) => `${sp!.isLate ? 'Late ' : ''}${sp!.name}`)
+            .join(', ');
+          const spouseWord = p.gender === 'female' ? 'Husband' : 'Wife';
+          const partsC: string[] = [];
+          if (parentC) partsC.push(`${relC} ${parentC.name}`);
+          if (spouseNames) partsC.push(`${spouseNames.includes(',') ? (p.gender === 'female' ? 'Husbands' : 'Wives') : spouseWord}: ${spouseNames}`);
+          if (p.hometown) partsC.push(p.hometown);
+          const lifeC = getLifespanText(p);
+          if (lifeC && lifeC !== 'Late') partsC.push(lifeC);
+          if (partsC.length) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(87, 83, 78);
+            doc.text(truncateText(doc, partsC.join(' · '), colW - 4), ex + 3.4, ey + 7.7);
+          }
+          doc.setDrawColor(236, 234, 228);
+          doc.setLineWidth(0.15);
+          doc.line(ex, ey + ENTRY_H, ex + colW, ey + ENTRY_H);
+          return;
         }
 
         // Real circular portrait photo OR clean minimal profile icon circle

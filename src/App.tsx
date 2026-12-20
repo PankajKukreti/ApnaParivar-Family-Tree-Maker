@@ -10,11 +10,10 @@ import {
   FilePlus2,
   FileSpreadsheet,
   GitFork,
-  Hand,
   HelpCircle,
   Inbox,
   Menu,
-  MousePointer2,
+  MonitorDown,
   Pencil,
   Plus,
   Printer,
@@ -49,7 +48,6 @@ import {
   getUnionsForPerson,
   normalizeSearchName,
   setCompactCards,
-  getStartFoldedUnionIds,
   BIG_FAMILY_SIZE,
 } from './utils/lineage';
 import {
@@ -76,8 +74,6 @@ import {
   trackEncouragementVisit,
   loadNamesOnly,
   saveNamesOnly,
-  loadFoldedBranches,
-  saveFoldedBranches,
   loadPreparedFor,
   savePreparedFor,
 } from './utils/storage';
@@ -145,15 +141,8 @@ export default function App() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [directLineOnly, setDirectLineOnly] = useState(false);
-  // Folded branches: reopen the way they were left; otherwise big families (60+) start at the top 3 generations
-  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => {
-    const saved = loadFoldedBranches();
-    if (saved) return new Set(saved.filter((id) => Boolean(data.unions[id])));
-    return getStartFoldedUnionIds(data);
-  });
-  useEffect(() => {
-    saveFoldedBranches(Array.from(collapsedUnionIds));
-  }, [collapsedUnionIds]);
+  // The whole tree is always open (compact wrapped rows keep big families small)
+  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => new Set());
   const isBigFamily = Object.keys(data.people).length >= BIG_FAMILY_SIZE;
   // "Names only" compact chips: big families start with it on; the person's own choice is remembered
   const [namesOnlyChoice, setNamesOnlyChoice] = useState<boolean | null>(() => loadNamesOnly());
@@ -510,10 +499,6 @@ export default function App() {
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (key === 'v') {
           setTool('select');
-          return;
-        }
-        if (key === 'h') {
-          setTool('hand');
           return;
         }
       }
@@ -1034,7 +1019,7 @@ export default function App() {
     setPast((h) => [...h.slice(-24), data]);
     setFuture([]);
     setData(nextTree);
-    setCollapsedUnionIds(getStartFoldedUnionIds(nextTree));
+    setCollapsedUnionIds(new Set());
     focusPerson(null);
     setSaveError(null);
     if (roleMode !== 'master') {
@@ -1231,24 +1216,6 @@ export default function App() {
               onQuickAddSibling={(id) => ensureEditModeThen(() => handleDuplicateSibling(id))}
               onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
               onToggleCollapse={toggleCollapse}
-              onOpenBranch={(unionId) => {
-                // Open this branch and every folded branch below it in one click
-                setCollapsedUnionIds((prev) => {
-                  const next = new Set(prev);
-                  const queue = [unionId];
-                  let guard = 0;
-                  while (queue.length && guard++ < 5000) {
-                    const uid = queue.shift()!;
-                    next.delete(uid);
-                    for (const cid of data.unions[uid]?.childrenIds || []) {
-                      for (const u of Object.values(data.unions)) {
-                        if (u.partnerIds.includes(cid)) queue.push(u.id);
-                      }
-                    }
-                  }
-                  return next;
-                });
-              }}
               onOpenGuide={() => setShowGuide(true)}
               namesOnly={namesOnly}
               onToggleNamesOnly={() => {
@@ -1262,8 +1229,11 @@ export default function App() {
                   draft.treeSubtitle = clean || undefined;
                 });
               }}
-              onOpenAllBranches={isBigFamily ? () => setCollapsedUnionIds(new Set()) : undefined}
-              onFoldBackBranches={isBigFamily ? () => setCollapsedUnionIds(getStartFoldedUnionIds(data)) : undefined}
+              preparedFor={preparedFor}
+              onChangePreparedFor={(text) => {
+                setPreparedFor(text);
+                savePreparedFor(text);
+              }}
               onOffCenterChange={setIsViewOffCenter}
               recenterNonce={recenterNonce}
               focusRequestId={focusRequest}
@@ -1386,7 +1356,7 @@ export default function App() {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  placeholder="Search name, nickname..."
+                  placeholder="Search a name…"
                   aria-label="Search family members"
                   className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
@@ -1477,7 +1447,7 @@ export default function App() {
             <div className="floating-pill rounded-full h-12 px-2 flex items-center gap-1.5 shadow-lg">
               <button
                 type="button"
-                onClick={() => setActiveModal({ type: 'downloadConfirm' })}
+                onClick={() => openPrintPreview(selectedId ? 'direct' : 'full')}
                 className="h-9 px-3.5 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-4 h-4 text-[#44403C]" />
@@ -1559,6 +1529,9 @@ export default function App() {
                   </div>
                 ) : (
                   <span className="text-xs font-medium text-[#78746E] whitespace-nowrap shrink-0 tabular-nums">
+                    {data.treeTitle && data.treeTitle !== 'Family Tree' && (
+                      <span className="font-semibold text-[#1C1917]">{data.treeTitle} · </span>
+                    )}
                     {peopleCount} {peopleCount === 1 ? 'person' : 'people'}
                   </span>
                 )}
@@ -1665,7 +1638,7 @@ export default function App() {
                       searchInputRef.current?.blur();
                     }
                   }}
-                  placeholder="Search name, nickname, or Late..."
+                  placeholder="Search a name…"
                   aria-label="Search family members"
                   className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
@@ -1738,26 +1711,29 @@ export default function App() {
             {/* Top-Right Pill: Exact 44px height & matching 16px icons */}
             <div ref={settingsRef} className="pointer-events-auto relative order-2 md:order-3 shrink-0">
               <div className="floating-pill rounded-full h-11 px-1.5 flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveModal({ type: 'downloadConfirm' })}
-                  title="Download PDF or Image"
-                  aria-label="Download family tree"
-                  className="h-9 px-3 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4 text-[#44403C]" />
-                  <span className="hidden lg:inline">Download</span>
-                </button>
+                {installAppFn && (
+                  <button
+                    type="button"
+                    onClick={() => installAppFn()}
+                    title="Install ApnaParivar on this device"
+                    aria-label="Install app"
+                    className="h-9 px-3 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <MonitorDown className="w-4 h-4 text-[#14532D]" />
+                    <span className="hidden lg:inline">Install app</span>
+                  </button>
+                )}
 
+                {/* One button: preview first, then Download PDF, Save image or Print inside */}
                 <button
                   type="button"
                   onClick={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-                  title="Print preview"
-                  aria-label="Print preview"
+                  title="Preview, then download or print"
+                  aria-label="Download or print"
                   className="h-9 px-3 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
-                  <Printer className="w-4 h-4 text-[#44403C]" />
-                  <span className="hidden lg:inline">Print</span>
+                  <Download className="w-4 h-4 text-[#44403C]" />
+                  <span className="hidden lg:inline">Download / Print</span>
                 </button>
 
                 <span className="h-4 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
@@ -1865,26 +1841,6 @@ export default function App() {
                       Download template or upload .csv
                     </span>
                   </button>
-
-                  <div className="px-3 py-2">
-                    <label htmlFor="prepared-for" className="block text-xs font-medium text-[#1C1917]">
-                      Chart prepared for
-                    </label>
-                    <span className="block text-[10.5px] text-[#66635E] leading-snug mt-0.5">
-                      Printed at the bottom right of every PDF page (up to 4 lines)
-                    </span>
-                    <textarea
-                      id="prepared-for"
-                      rows={3}
-                      value={preparedFor}
-                      onChange={(e) => {
-                        setPreparedFor(e.target.value);
-                        savePreparedFor(e.target.value);
-                      }}
-                      placeholder={'Name\nAddress\nPhone · Email'}
-                      className="mt-1.5 w-full rounded-lg border border-[#E2E1DC] bg-white px-2 py-1.5 text-[11px] text-[#1C1917] leading-snug resize-none focus:outline-none focus:ring-2 focus:ring-[#14532D]/30"
-                    />
-                  </div>
 
                   {!confirmBackupInMenu ? (
                     <button
@@ -2149,22 +2105,6 @@ export default function App() {
               aria-label="Canvas tools"
               className="floating-pill h-11 rounded-full px-1.5 flex items-center gap-1"
             >
-              <button
-                type="button"
-                onClick={() => setTool('select')}
-                title="Select person (V)"
-                aria-label="Select tool"
-                aria-pressed={tool === 'select'}
-                className={`h-9 px-3 rounded-full flex items-center justify-center gap-1.5 text-xs cursor-pointer smooth-500 ${
-                  tool === 'select'
-                    ? 'font-semibold text-[#1C1917]'
-                    : 'font-medium text-[#66635E] hover:bg-[#F4F0E8]'
-                }`}
-              >
-                <MousePointer2 className="w-4 h-4" />
-                <span className="hidden md:inline">Select</span>
-              </button>
-
               {/* Center Recenter button — automatically highlights gently when zoomed or panned away! */}
               <button
                 type="button"
@@ -2184,21 +2124,6 @@ export default function App() {
                 <span>Recenter</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setTool('hand')}
-                title="Move tree around (H or hold Space)"
-                aria-label="Hand tool"
-                aria-pressed={tool === 'hand'}
-                className={`h-9 px-3 rounded-full flex items-center justify-center gap-1.5 text-xs cursor-pointer smooth-500 ${
-                  tool === 'hand'
-                    ? 'font-semibold text-[#1C1917]'
-                    : 'font-medium text-[#66635E] hover:bg-[#F4F0E8]'
-                }`}
-              >
-                <Hand className="w-4 h-4" />
-                <span className="hidden md:inline">Hand</span>
-              </button>
 
               {selectedId && (
                 <>
@@ -2249,16 +2174,16 @@ export default function App() {
           </div>
 
           {/* Quiet Bottom-Left Love/Share & Maker Credit (hidden when drawer is open on mobile!) */}
-          <div className={`no-print fixed bottom-4 left-4 z-20 hidden sm:flex items-center gap-2 floating-pill rounded-full pl-3.5 pr-1.5 h-9 text-[11px] text-[#57544F] select-none ${selectedId ? 'md:flex' : ''}`}>
-            <span>Love this? Made by <strong className="font-semibold text-[#1C1917]">Pankaj Kukreti</strong></span>
+          <div className={`no-print fixed bottom-4 left-4 z-20 hidden sm:flex items-center gap-2.5 floating-pill rounded-full pl-4 pr-1 h-11 text-xs text-[#57544F] select-none ${selectedId ? 'md:flex' : ''}`}>
+            <span>Love this? Share with friends</span>
             <button
               type="button"
               onClick={handleShareApp}
               title="Share ApnaParivar with friends & family"
               aria-label="Share ApnaParivar"
-              className="h-6.5 px-2.5 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              className="h-9 px-5 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Share2 className="w-3 h-3" />
+              <Share2 className="w-4 h-4" />
               Share
             </button>
           </div>
@@ -2378,6 +2303,11 @@ export default function App() {
           selection={selection}
           initialScope={activeModal.scope}
           onPrintNow={triggerPrintNow}
+          onSaveImage={async () => {
+            showNotice('Preparing image for sharing...');
+            await downloadFamilyTreePng(data, layout);
+            showNotice('Image saved — ready to share on WhatsApp!');
+          }}
           onDownloadBackup={() => {
             exportTreeJson(data);
             showNotice('Saved copy downloaded');
@@ -2444,7 +2374,7 @@ export default function App() {
             setPast((h) => [...h.slice(-24), data]);
             setFuture([]);
             setData(nextTree);
-            setCollapsedUnionIds(getStartFoldedUnionIds(nextTree));
+            setCollapsedUnionIds(new Set());
             focusPerson(null);
             showNotice(
               notes.length > 0
@@ -2527,7 +2457,7 @@ export default function App() {
           showNotice('Signed out of Google');
         }}
         onOpenGoogleSheets={() => setActiveModal({ type: 'googleSheets' })}
-        onOpenDownload={() => setActiveModal({ type: 'downloadConfirm' })}
+        onOpenDownload={() => openPrintPreview(selectedId ? 'direct' : 'full')}
         onOpenPrint={() => openPrintPreview(selectedId ? 'direct' : 'full')}
         onOpenSpreadsheetImport={() => setActiveModal({ type: 'spreadsheetImport' })}
         onSaveBackupCopy={handleMakeOwnCopy}

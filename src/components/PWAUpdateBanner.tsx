@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, X, Download } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -67,14 +67,7 @@ export function PWAUpdateBanner({ onInstallAvailabilityChange }: PWAUpdateBanner
     window.location.reload();
   };
 
-  const triggerInstall = async () => {
-    if (!installEvent) return;
-    await installEvent.prompt();
-    setInstallEvent(null);
-  };
-
-  if (!waitingWorker && !installEvent) return null;
-  if (waitingWorker && dismissedUpdate && !installEvent) return null;
+  if (!waitingWorker || dismissedUpdate) return null;
 
   return (
     <div className="fixed bottom-20 left-4 right-4 md:left-auto md:bottom-20 md:right-4 z-40 flex flex-col items-center md:items-end gap-2 md:max-w-xs no-print smooth-500 pointer-events-none">
@@ -102,17 +95,7 @@ export function PWAUpdateBanner({ onInstallAvailabilityChange }: PWAUpdateBanner
         </div>
       )}
 
-      {/* Desktop only — on mobile, Install ApnaParivar lives cleanly inside the left ☰ menu so it never covers names! */}
-      {installEvent && (
-        <button
-          type="button"
-          onClick={triggerInstall}
-          className="pointer-events-auto hidden md:flex min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E4DDD1] shadow-md text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] items-center justify-center gap-2 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 text-[#14532D]" />
-          Install ApnaParivar
-        </button>
-      )}
+      {/* Install lives in the top bar (desktop) and the ☰ menu (mobile) */}
     </div>
   );
 }
