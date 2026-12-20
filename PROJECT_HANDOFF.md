@@ -81,6 +81,12 @@ Measured on the 249-person family (Names only): whole tree 6,092 × 1,820 px (wa
 Measured (Dhyani, 249 people, Names only): whole tree 6,251 × 1,820 px with 112 px chips (6,664 px without tuck-in); PDF 5 pages A4 / 3 pages A3 including the promotional page. Tested in Chrome: import, Settings, Help menu, real-PDF preview, close-up chips and the phone view — no errors.
 
 ### Next planned (not built)
-- Password when downloading the PDF (type a password in the preview; PDF is locked with it).
-- Private share link with password, valid 10–15 days per device, reset by email (needs Google sign-in set up first).
+- Password-locked PDF file when downloading (type a password in the preview; the PDF file itself is locked).
+
+## Update log — v7 · 20 Dec 2026 (private share links)
+- New: `utils/shareCrypto.ts` (password lock), `utils/shareStore.ts` (Firestore: links, comments, 15-day remembered password), `components/ShareLinkModal.tsx` (owner: create / update / change password / stop sharing / read comments), `components/SharedTreeViewer.tsx` (viewer page), `firestore.rules`.
+- `main.tsx` opens the viewer for `?family=` links; `App.tsx` adds Settings → "Share view-only link" and `APP_VERSION` v7; `TreeCanvas.tsx` gets `hideHelp`; `googleAuth.ts` exposes the Firebase app and signed-in id.
+- Firebase setup: Firestore database (production mode, region asia-south1) + rules from `firestore.rules`.
+- Tested: lock/unlock with the 249-person file (117 KB locked, names unreadable, wrong password refused); viewer page in Chrome on desktop and phone with a Firestore stand-in (password, view only, no edit, comment sent, download password required, preview). Live Firestore could not be reached from the build environment — first live test is done by the owner.
+- Known limit: a viewer with the password can still take screenshots; the download lock stops normal users, not technical ones.
 

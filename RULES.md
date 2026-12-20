@@ -105,3 +105,10 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 - **Sample scenery photos** appear only for the built-in example family, never for real families.
 - **Backup reminder**: shown once after importing a big family; one button, never repeated.
 
+## Decisions added 20 Dec 2026 — v7 private share links (keep these)
+- **Private view-only links** (`?family=<id>`): the tree is locked in the browser with the owner's password (AES-256-GCM, PBKDF2 210k) **before** it is saved to Firestore. Never store a readable tree or any password online.
+- Viewers: password first (remembered 15 days per device), view only (no Edit Mode, no Settings), search, comment. **No copying**: no text selection, right-click, copy/save/print shortcuts. **Download / Print only with the separate download password**; with no download password, downloading is off.
+- Comments: anyone with the link can add one; only the owner can read and delete them (Settings → Share view-only link → Comments).
+- Forgotten passwords cannot be recovered — the owner updates the link with a new password.
+- Firestore security rules live in `firestore.rules`; publish them in the Firebase console after any change.
+
