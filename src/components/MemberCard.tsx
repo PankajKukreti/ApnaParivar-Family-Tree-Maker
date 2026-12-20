@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { Person } from '../types/family';
-import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, formatFullName } from '../utils/lineage';
+import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, formatFullName } from '../utils/lineage';
 import { AvatarCircle } from './AvatarCircle';
 
 export type GhostSide = 'right' | 'left' | 'none';
@@ -105,9 +105,11 @@ export function MemberCard({
               : 'shadow-[0_2px_8px_-2px_rgba(28,25,23,0.06)] hover:shadow-[0_10px_22px_-6px_rgba(28,25,23,0.12)] hover:-translate-y-0.5'
         }`}
       >
-        <div className="mb-1.5">
-          <AvatarCircle person={person} size="md" />
-        </div>
+        {!COMPACT_CARDS && (
+          <div className="mb-1.5">
+            <AvatarCircle person={person} size="md" />
+          </div>
+        )}
 
         <span className="text-[12px] leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5">
           {person.isLate && (
@@ -120,7 +122,7 @@ export function MemberCard({
           {fullName}
         </span>
 
-        {person.nickname && (
+        {person.nickname && !COMPACT_CARDS && (
           <span className="text-[10px] text-[#5C5852] truncate max-w-full mt-0.5">
             &ldquo;{person.nickname}&rdquo;
           </span>

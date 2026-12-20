@@ -37,6 +37,8 @@ interface TreeCanvasProps {
   onOffCenterChange?: (isOffCenter: boolean) => void;
   recenterNonce?: number;
   focusRequestId: { personId: string | null; nonce: number } | null;
+  namesOnly?: boolean;
+  onToggleNamesOnly?: () => void;
 }
 
 const MIN_ZOOM = 0.35;
@@ -61,6 +63,8 @@ export function TreeCanvas({
   onOffCenterChange,
   recenterNonce = 0,
   focusRequestId,
+  namesOnly,
+  onToggleNamesOnly,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -722,6 +726,18 @@ export function TreeCanvas({
         className="fixed bottom-4 right-4 z-30 flex items-center gap-2 no-print"
         onClick={(e) => e.stopPropagation()}
       >
+        {onToggleNamesOnly && (
+          <button
+            type="button"
+            onClick={onToggleNamesOnly}
+            aria-pressed={Boolean(namesOnly)}
+            title={namesOnly ? 'Show photos on cards' : 'Show names only (smaller cards)'}
+            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+          >
+            {namesOnly ? 'Show photos' : 'Names only'}
+          </button>
+        )}
+
         <div className="floating-pill h-11 rounded-full px-1 flex items-center">
           <button
             type="button"
