@@ -287,12 +287,18 @@ export async function downloadFamilyTreePdf(
     doc.setLineWidth(0.18);
     doc.line(marginX, 24.9, pageW - marginX, 24.9);
 
-    // Concise legend explaining [1A] parent-child reference codes
-    doc.setFont('helvetica', 'italic');
-    doc.setFontSize(6.6);
-    doc.setTextColor(100, 106, 98);
-    doc.text('Guide: Codes like [1A] link each child directly to their parents across generations and pages.', marginX, 28.8);
   };
+
+  // Soft colour per generation for the thin left thread & name tag (repeats after 6)
+  const GEN_COLORS: Array<[number, number, number]> = [
+    [180, 140, 60], // gold
+    [59, 130, 246], // blue
+    [16, 150, 110], // green
+    [234, 120, 40], // amber
+    [139, 92, 246], // lavender
+    [220, 80, 120], // rose
+  ];
+  const genColor = (gen: number) => GEN_COLORS[(Math.max(gen, 1) - 1) % GEN_COLORS.length];
 
   const drawFooter = () => {
     doc.setDrawColor(214, 211, 205);
@@ -384,6 +390,19 @@ export async function downloadFamilyTreePdf(
         doc.text('SELECTED GENERATION', pageW - marginX, cursorY + 4.8, { align: 'right' });
       }
 
+      // Thin generation thread in the left margin (dot at the heading, hairline down the section)
+      {
+        const [tr, tg, tb] = genColor(row.gen);
+        const threadX = marginX - 5;
+        const blockBottom =
+          cursorY + SECTION_HEADER_H + subRows * ENTRY_H + Math.max(subRows - 1, 0) * ENTRY_GAP_Y;
+        doc.setDrawColor(tr, tg, tb);
+        doc.setLineWidth(0.25);
+        doc.line(threadX, cursorY + 3.6, threadX, blockBottom);
+        doc.setFillColor(tr, tg, tb);
+        doc.circle(threadX, cursorY + 3.6, 0.9, 'F');
+      }
+
       // Crisp hairline rule directly beneath section title
       doc.setDrawColor(row.isSelfRow ? 20 : 210, row.isSelfRow ? 83 : 207, row.isSelfRow ? 45 : 200);
       doc.setLineWidth(row.isSelfRow ? 0.35 : 0.22);
@@ -428,10 +447,12 @@ export async function downloadFamilyTreePdf(
         const textX = ex + AVATAR_R * 2 + 4;
         const maxTextW = Math.max(colW - (AVATAR_R * 2 + 5.5), 24);
 
-        // Line 1: Tiny ref code + quiet title / Late prefix (smaller than name!)
-        const myRef = refById[p.id];
+        // Line 1: small generation colour tag + quiet title / Late prefix (no codes)
+        const [gr, gg, gb] = genColor(row.gen);
+        doc.setFillColor(gr, gg, gb);
+        doc.circle(textX - 1.6, ey + 3.25, 0.7, 'F');
         const prefixParts: string[] = [];
-        if (myRef) prefixParts.push(`[${myRef}]`);
+        prefixParts.push(row.title.toUpperCase());
         if (p.isLate) prefixParts.push('LATE');
         if (p.title) prefixParts.push(p.title.toUpperCase());
         const prefixLine = prefixParts.join(' · ');
@@ -458,8 +479,7 @@ export async function downloadFamilyTreePdf(
             .map((pid) => {
               const pr = data.people[pid];
               if (!pr) return null;
-              const pref = refById[pid] ? ` [${refById[pid]}]` : '';
-              return `${pr.name}${pref}`;
+              return pr.name;
             })
             .filter(Boolean);
           if (parentLabels.length > 0) {

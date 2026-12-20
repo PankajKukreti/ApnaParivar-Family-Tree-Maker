@@ -23,6 +23,10 @@ export interface ParsedSpreadsheetRow {
   motherName: string;
   spouseName: string;
   notes: string;
+  /** Optional row number from the "No." column — used only to tell apart people with the same name */
+  personNo: string;
+  /** Optional first husband/wife for people who married twice */
+  firstSpouseName: string;
   skip: boolean;
   issues: string[];
 }
@@ -41,6 +45,8 @@ const TEMPLATE_HEADERS = [
   'Mother Name',
   'Spouse Name',
   'Notes',
+  'No.',
+  'First Spouse (if married twice)',
 ];
 
 function escapeCsvCell(value: string): string {
@@ -53,37 +59,21 @@ function escapeCsvCell(value: string): string {
 
 /** Downloads an Excel / Google Sheets ready CSV template with 2 helpful example rows */
 export function downloadSpreadsheetTemplate(): void {
+  // Columns: Name, Gender, Title, Nickname, Status, Late, Birth Year, Passing Year, City,
+  //          Father Name, Mother Name, Spouse Name, Notes, No., First Spouse (if married twice)
   const examples = [
-    [
-      'Rajesh Gupta',
-      'Male',
-      'Mr.',
-      'Raju',
-      'Married',
-      'No',
-      '1958',
-      '',
-      'Jaipur',
-      '',
-      '',
-      'Sunita Gupta',
-      'Example row — edit or replace with your family',
-    ],
-    [
-      'Aarav Gupta',
-      'Male',
-      'Master',
-      'Aaru',
-      'Unmarried',
-      'No',
-      '2012',
-      '',
-      'Jaipur',
-      'Rajesh Gupta',
-      'Sunita Gupta',
-      '',
-      'Example child row — linked automatically by Father/Mother name',
-    ],
+    ['Rajesh Gupta', 'Male', 'Mr.', 'Raju', 'Married twice', 'No', '1958', '', 'Jaipur', '', '', 'Sunita Gupta',
+      'Example: married twice — first wife goes in "First Spouse"', '1', 'Meena Gupta'],
+    ['Meena Gupta', 'Female', 'Mrs.', '', 'Married', 'Yes', '1960', '1985', 'Jaipur', '', '', 'Rajesh Gupta',
+      'Example: first wife — Late = Yes because she passed away', '2', ''],
+    ['Sunita Gupta', 'Female', 'Mrs.', 'Suni', 'Married', 'No', '1963', '', 'Jaipur', '', '', 'Rajesh Gupta',
+      'Example: wife who married into the family', '3', ''],
+    ['Aarav Gupta', 'Male', 'Mr.', 'Aaru', 'Married', 'No', '1988', '', 'Jaipur', 'Rajesh Gupta', 'Sunita Gupta', '',
+      "Example: child — linked by the parents' names", '4', ''],
+    ['Rohan Gupta', 'Male', 'Mr.', '', 'Unmarried', 'No', '1990', '', 'Delhi', 'Rajesh Gupta', '', '',
+      "Example: mother not known — leave Mother Name empty", '5', ''],
+    ['Aarav Gupta', 'Male', 'Master', '', 'Unmarried', 'No', '2015', '', 'Jaipur', '4', '', '',
+      "Example: same name twice — write the father's No. (4) instead of his name", '6', ''],
   ];
 
   const lines = [
@@ -202,6 +192,11 @@ export function revalidateSpreadsheetRows(rows: ParsedSpreadsheetRow[]): ParsedS
     const key = normalizeSearchName(r.name);
     if (key) nameCounts[key] = (nameCounts[key] || 0) + 1;
   });
+  const noCounts: Record<string, number> = {};
+  activeRows.forEach((r) => {
+    const n = (r.personNo || '').trim();
+    if (n) noCounts[n] = (noCounts[n] || 0) + 1;
+  });
 
   return rows.map((r) => {
     if (r.skip) return { ...r, issues: [] };
@@ -209,30 +204,37 @@ export function revalidateSpreadsheetRows(rows: ParsedSpreadsheetRow[]): ParsedS
     const cleanName = r.name.trim();
     const key = normalizeSearchName(cleanName);
 
+    const myNo = (r.personNo || '').trim();
+
     if (!cleanName) {
       issues.push('Missing name — enter a name or skip this row.');
-    } else if ((nameCounts[key] || 0) > 1) {
-      issues.push(`Duplicate name "${cleanName}" appears more than once.`);
+    } else if ((nameCounts[key] || 0) > 1 && !myNo) {
+      issues.push(`Same name "${cleanName}" is used more than once — add a No. to tell them apart.`);
+    }
+    if (myNo && (noCounts[myNo] || 0) > 1) {
+      issues.push(`No. ${myNo} is used more than once — each person needs their own No.`);
     }
 
-    if (r.fatherName.trim()) {
-      const fk = normalizeSearchName(r.fatherName);
-      if (!nameCounts[fk]) {
-        issues.push(`Father "${r.fatherName}" is not listed as a row (will be added automatically).`);
+    // Each link can be a name, or a No. when two people share the same name
+    const checkLink = (label: string, value: string) => {
+      const v = (value || '').trim();
+      if (!v) return;
+      if (noCounts[v]) return; // matches a No.
+      if (/^\d+$/.test(v)) {
+        issues.push(`${label} No. ${v} is not in the list — please check the number.`);
+        return;
       }
-    }
-    if (r.motherName.trim()) {
-      const mk = normalizeSearchName(r.motherName);
-      if (!nameCounts[mk]) {
-        issues.push(`Mother "${r.motherName}" is not listed as a row (will be added automatically).`);
+      const k = normalizeSearchName(v);
+      if (!nameCounts[k]) {
+        issues.push(`${label} "${v}" is not listed as a row (will be added automatically).`);
+      } else if (nameCounts[k] > 1) {
+        issues.push(`Two people are named "${v}" — write their No. as ${label.toLowerCase()} instead of the name.`);
       }
-    }
-    if (r.spouseName.trim()) {
-      const sk = normalizeSearchName(r.spouseName);
-      if (!nameCounts[sk]) {
-        issues.push(`Spouse "${r.spouseName}" is not listed as a row (will be added automatically).`);
-      }
-    }
+    };
+    checkLink('Father', r.fatherName);
+    checkLink('Mother', r.motherName);
+    checkLink('Spouse', r.spouseName);
+    checkLink('First spouse', r.firstSpouseName || '');
 
     return { ...r, issues };
   });
@@ -291,6 +293,11 @@ export function parseSpreadsheetCsv(rawCsv: string): {
       motherName: sanitizeText(col(rawRow, 'mothername', 'mother'), 80),
       spouseName: sanitizeText(col(rawRow, 'spousename', 'spouse', 'partner', 'husband', 'wife'), 80),
       notes,
+      personNo: sanitizeText(col(rawRow, 'no', 'number', 'personno', 'serialno', 'sno'), 12),
+      firstSpouseName: sanitizeText(
+        col(rawRow, 'firstspouseifmarriedtwice', 'firstspouse', 'previousspousename', 'previousspouse', 'earlierspouse'),
+        80
+      ),
       skip: false,
       issues: [],
     };
@@ -345,12 +352,30 @@ export function buildTreeFromSpreadsheetRows(
     return id;
   };
 
+  // Rows with a No. get their own person even if the name repeats; links may use the No.
+  const idByNo: Record<string, string> = {};
+  const rowIdOf = new Map<ParsedSpreadsheetRow, string>();
+  const resolveRef = (raw: string, fallbackGender: Gender, fallbackTitle: TitlePrefix): string => {
+    const v = raw.trim();
+    if (idByNo[v]) return idByNo[v];
+    return ensurePerson(v, fallbackGender, fallbackTitle);
+  };
+
   // Pass 1: Create all explicit rows first so details & gender are exact
   active.forEach((r, idx) => {
     const key = normalizeSearchName(r.name);
-    if (idByKey[key]) return;
+    const no = (r.personNo || '').trim();
+    if (!no || idByNo[no]) {
+      // Old behaviour for rows without a No.: same name = same person
+      if (idByKey[key]) {
+        rowIdOf.set(r, idByKey[key]);
+        return;
+      }
+    }
     const id = generateId('p');
-    idByKey[key] = id;
+    if (no && !idByNo[no]) idByNo[no] = id;
+    if (!idByKey[key]) idByKey[key] = id; // first person with this name answers name links
+    rowIdOf.set(r, id);
     people[id] = {
       id,
       title: r.title,
@@ -395,27 +420,38 @@ export function buildTreeFromSpreadsheetRows(
   };
 
   // Pass 2: Link spouses & parents cleanly
+  const firstSpouseUnionIds = new Set<string>();
   active.forEach((r) => {
-    const selfId = idByKey[normalizeSearchName(r.name)];
+    const selfId = rowIdOf.get(r);
     if (!selfId) return;
 
+    const spGender: Gender = people[selfId].gender === 'male' ? 'female' : 'male';
+    const spTitle: TitlePrefix = spGender === 'male' ? 'Mr.' : 'Mrs.';
+
+    // First husband/wife (married twice) — shown as the earlier spouse
+    if ((r.firstSpouseName || '').trim()) {
+      const fsId = resolveRef(r.firstSpouseName, spGender, spTitle);
+      if (fsId !== selfId) {
+        firstSpouseUnionIds.add(findOrCreateUnion(selfId, fsId).id);
+        people[selfId].maritalStatus = 'married_twice';
+        if (people[fsId].maritalStatus === 'unmarried') people[fsId].maritalStatus = 'married';
+      }
+    }
+
     if (r.spouseName.trim()) {
-      const spGender: Gender = people[selfId].gender === 'male' ? 'female' : 'male';
-      const spTitle: TitlePrefix = spGender === 'male' ? 'Mr.' : 'Mrs.';
-      const spId = ensurePerson(r.spouseName, spGender, spTitle);
+      const spId = resolveRef(r.spouseName, spGender, spTitle);
       if (spId !== selfId) {
         findOrCreateUnion(selfId, spId);
         if (people[selfId].maritalStatus === 'unmarried') {
           people[selfId].maritalStatus = 'married';
-        }
-        if (people[spId].maritalStatus === 'unmarried') {
+        }        if (people[spId].maritalStatus === 'unmarried') {
           people[spId].maritalStatus = 'married';
         }
       }
     }
 
-    const fatherId = r.fatherName.trim() ? ensurePerson(r.fatherName, 'male', 'Mr.') : null;
-    const motherId = r.motherName.trim() ? ensurePerson(r.motherName, 'female', 'Mrs.') : null;
+    const fatherId = r.fatherName.trim() ? resolveRef(r.fatherName, 'male', 'Mr.') : null;
+    const motherId = r.motherName.trim() ? resolveRef(r.motherName, 'female', 'Mrs.') : null;
     if (fatherId || motherId) {
       const union = fatherId && motherId
         ? findOrCreateUnion(fatherId, motherId)
@@ -426,6 +462,21 @@ export function buildTreeFromSpreadsheetRows(
       }
       people[selfId].parentUnionId = union.id;
     }
+  });
+
+  // Married twice: first marriage = order 1 & "previous", later marriage = order 2 & current
+  firstSpouseUnionIds.forEach((fuid) => {
+    const fu = unions[fuid];
+    if (!fu) return;
+    fu.order = 1;
+    fu.status = 'previous';
+    Object.values(unions).forEach((u) => {
+      if (u.id !== fu.id && u.partnerIds.length === 2 && u.partnerIds.some((pid) => fu.partnerIds.includes(pid))) {
+        const shared = u.partnerIds.find((pid) => fu.partnerIds.includes(pid));
+        // only the person who married twice (shared partner) gets a second, current marriage
+        if (shared && people[shared]?.maritalStatus === 'married_twice') u.order = 2;
+      }
+    });
   });
 
   return {
