@@ -689,6 +689,8 @@ export interface ChildConnector {
   fromY: number;
   toX: number;
   toY: number;
+  /** Wrapped rows: line goes down a side line and enters the chip from the left */
+  points?: Array<[number, number]>;
 }
 
 export interface TreeLayout {
@@ -847,6 +849,100 @@ export function computeTreeLayout(
     return SPOUSE_GAP + (isPrevBoundary ? PREV_SPOUSE_EXTRA_GAP : 0);
   }
 
+  // ---- Wrapped rows: children with nothing open below them stack in rows instead of one long line ----
+  const WRAP_SPINE_PAD = 16;
+  const wrapRowMax = () => 2 * CARD_WIDTH + SPOUSE_GAP + COUPLE_PAD * 2 + SIBLING_GAP;
+  function hasVisibleChildren(id: string): boolean {
+    return getRowMembers(id).unions.some((u) => getVisibleChildrenForUnion(u).length > 0);
+  }
+  function showsMoreButton(id: string): boolean {
+    return getRowMembers(id).unions.some(
+      (u) => collapsedUnionIds.has(u.id) && u.childrenIds.some((cid) => Boolean(data.people[cid]))
+    );
+  }
+  interface ChildGroupPlan {
+    inline: string[];
+    rows: string[][];
+    rowHeights: number[];
+    blockW: number;
+    width: number;
+  }
+  // Height of a person's whole visible family block (used to stack small families in rows)
+  const heightCache: Record<string, number> = {};
+  function measureHeight(id: string, guard = new Set<string>()): number {
+    if (heightCache[id] !== undefined) return heightCache[id];
+    if (guard.has(id)) return CARD_HEIGHT;
+    guard.add(id);
+    const groups = getRowMembers(id)
+      .unions.map((u) => getVisibleChildrenForUnion(u))
+      .filter((k) => k.length > 0);
+    let h = CARD_HEIGHT + (showsMoreButton(id) ? 66 : 0);
+    if (groups.length > 0) {
+      let below = 0;
+      for (const kids of groups) {
+        const pl = planChildGroup(kids);
+        const inlineH = Math.max(0, ...pl.inline.map((k) => measureHeight(k, guard)));
+        const blockH = pl.rowHeights.reduce((a, b) => a + b, 0);
+        below = Math.max(below, inlineH, blockH);
+      }
+      h = Math.max(h, GEN_ROW_HEIGHT + below);
+    }
+    heightCache[id] = h;
+    return h;
+  }
+
+  function planChildGroup(kids: string[], visitGuard?: Set<string>): ChildGroupPlan {
+    const w = (id: string) => measureSubtree(id, visitGuard);
+    // Anyone whose whole visible family is narrow can stack into rows
+    const leaves = kids.filter((k) => w(k) <= wrapRowMax());
+    let leafTotal = 0;
+    leaves.forEach((k, i) => {
+      leafTotal += w(k) + (i > 0 ? SIBLING_GAP : 0);
+    });
+    const lineWidth = () => {
+      let t = 0;
+      kids.forEach((k, i) => {
+        t += w(k) + (i > 0 ? SIBLING_GAP : 0);
+      });
+      return t;
+    };
+    // Small families (and small trees) keep the normal single line
+    const bigTree = Object.keys(data.people).length >= BIG_FAMILY_SIZE;
+    if (!bigTree || leaves.length < 2 || leafTotal <= wrapRowMax()) {
+      return { inline: kids, rows: [], rowHeights: [], blockW: 0, width: lineWidth() };
+    }
+    const inline = kids.filter((k) => w(k) > wrapRowMax());
+    const rows: string[][] = [];
+    let cur: string[] = [];
+    let curW = 0;
+    let blockW = 0;
+    for (const leaf of leaves) {
+      const lw = w(leaf);
+      const add = cur.length ? SIBLING_GAP + lw : lw;
+      if (cur.length && curW + add > wrapRowMax()) {
+        rows.push(cur);
+        blockW = Math.max(blockW, curW);
+        cur = [leaf];
+        curW = lw;
+      } else {
+        cur.push(leaf);
+        curW += add;
+      }
+    }
+    if (cur.length) {
+      rows.push(cur);
+      blockW = Math.max(blockW, curW);
+    }
+    const smallGap = COMPACT_CARDS ? 14 : 22;
+    const rowHeights = rows.map((r) => Math.max(...r.map((k) => measureHeight(k))) + smallGap + (r.some(showsMoreButton) ? 10 : 0));
+    let width = 0;
+    inline.forEach((k, i) => {
+      width += w(k) + (i > 0 ? SIBLING_GAP : 0);
+    });
+    width += (inline.length ? SIBLING_GAP : 0) + WRAP_SPINE_PAD + blockW;
+    return { inline, rows, rowHeights, blockW, width };
+  }
+
   function measureSubtree(anchorId: string, visitGuard = new Set<string>()): number {
     if (widthCache[anchorId]) return widthCache[anchorId];
     if (visitGuard.has(anchorId)) return CARD_WIDTH + COUPLE_PAD * 2;
@@ -867,11 +963,10 @@ export function computeTreeLayout(
     }
 
     if (childGroups.length > 0) {
-      const flatKids = childGroups.flat();
       let sum = 0;
-      flatKids.forEach((cid, i) => {
-        sum += measureSubtree(cid, visitGuard);
-        if (i < flatKids.length - 1) sum += SIBLING_GAP;
+      childGroups.forEach((kids, gi) => {
+        sum += planChildGroup(kids, visitGuard).width;
+        if (gi < childGroups.length - 1) sum += SIBLING_GAP;
       });
       if (childGroups.length > 1) sum += 26;
       childrenWidth = sum;
@@ -1004,13 +1099,11 @@ export function computeTreeLayout(
 
     if (childGroups.length === 0) return;
 
+    const plans = childGroups.map((g) => planChildGroup(g.kids));
     let childrenBlockW = 0;
-    childGroups.forEach((g, gi) => {
-      g.kids.forEach((cid, ki) => {
-        childrenBlockW += measureSubtree(cid);
-        if (ki < g.kids.length - 1) childrenBlockW += SIBLING_GAP;
-      });
-      if (gi < childGroups.length - 1) childrenBlockW += SIBLING_GAP + 26;
+    plans.forEach((pl, gi) => {
+      childrenBlockW += pl.width;
+      if (gi < plans.length - 1) childrenBlockW += SIBLING_GAP + 26;
     });
 
     let cursorX = leftX + (totalW - childrenBlockW) / 2;
@@ -1018,7 +1111,8 @@ export function computeTreeLayout(
 
     childGroups.forEach((g, gi) => {
       const bridge = bridgeMap[g.union.id];
-      g.kids.forEach((cid, ki) => {
+      const pl = plans[gi];
+      pl.inline.forEach((cid, ki) => {
         const subW = measureSubtree(cid);
         placeSubtree(cid, cursorX, childTopY, gen + 1);
         const childPos = positions[cid];
@@ -1032,8 +1126,49 @@ export function computeTreeLayout(
             toY: childPos.y - 2,
           });
         }
-        cursorX += subW + (ki < g.kids.length - 1 ? SIBLING_GAP : 0);
+        cursorX += subW + (ki < pl.inline.length - 1 ? SIBLING_GAP : 0);
       });
+
+      if (pl.rows.length > 0) {
+        if (pl.inline.length) cursorX += SIBLING_GAP;
+        const blockLeft = cursorX;
+        const spineX = blockLeft + 5;
+        let rowY = childTopY;
+        pl.rows.forEach((row, ri) => {
+          let x = blockLeft + WRAP_SPINE_PAD;
+          row.forEach((cid, ci) => {
+            const subW = measureSubtree(cid);
+            placeSubtree(cid, x, rowY, gen + 1);
+            const memberXs = getRowMembers(cid)
+              .members.map((m) => positions[m]?.x)
+              .filter((v): v is number => typeof v === 'number');
+            const entryX = memberXs.length ? Math.min(...memberXs) : x;
+            if (bridge) {
+              const busY = (bridge.anchorBottomY + childTopY) / 2;
+              const rowMid = rowY + CARD_HEIGHT / 2;
+              connectors.push({
+                unionId: g.union.id,
+                childId: cid,
+                fromX: bridge.midX,
+                fromY: bridge.anchorBottomY,
+                toX: entryX - 2,
+                toY: rowMid,
+                points: [
+                  [bridge.midX, bridge.anchorBottomY],
+                  [bridge.midX, busY],
+                  [spineX, busY],
+                  [spineX, rowMid],
+                  [entryX - 2, rowMid],
+                ],
+              });
+            }
+            x += subW + (ci < row.length - 1 ? SIBLING_GAP : 0);
+          });
+          rowY += pl.rowHeights[ri];
+        });
+        cursorX = blockLeft + WRAP_SPINE_PAD + pl.blockW;
+      }
+
       if (gi < childGroups.length - 1) cursorX += SIBLING_GAP + 26;
     });
   }
@@ -1068,10 +1203,10 @@ export function computeTreeLayout(
   const rowYs = Array.from(genSet)
     .sort((a, b) => a - b)
     .map((gen) => {
-      const sample = posList.find((p) => p.gen === gen);
+      const ys = posList.filter((p) => p.gen === gen).map((p) => p.y);
       return {
         gen,
-        y: sample ? sample.y : CANVAS_PAD_TOP + (gen - 1) * GEN_ROW_HEIGHT,
+        y: ys.length ? Math.min(...ys) : CANVAS_PAD_TOP + (gen - 1) * GEN_ROW_HEIGHT,
       };
     });
 

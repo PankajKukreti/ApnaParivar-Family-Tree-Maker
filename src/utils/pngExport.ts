@@ -110,6 +110,12 @@ export async function downloadFamilyTreePng(
   ctx.strokeStyle = '#57534E';
   ctx.lineWidth = 1.7;
   for (const c of layout.connectors) {
+    if (c.points) {
+      ctx.beginPath();
+      c.points.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.stroke();
+      continue;
+    }
     const midY = (c.fromY + c.toY) / 2;
     ctx.beginPath();
     ctx.moveTo(c.fromX, c.fromY);

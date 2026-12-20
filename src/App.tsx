@@ -1231,6 +1231,24 @@ export default function App() {
               onQuickAddSibling={(id) => ensureEditModeThen(() => handleDuplicateSibling(id))}
               onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
               onToggleCollapse={toggleCollapse}
+              onOpenBranch={(unionId) => {
+                // Open this branch and every folded branch below it in one click
+                setCollapsedUnionIds((prev) => {
+                  const next = new Set(prev);
+                  const queue = [unionId];
+                  let guard = 0;
+                  while (queue.length && guard++ < 5000) {
+                    const uid = queue.shift()!;
+                    next.delete(uid);
+                    for (const cid of data.unions[uid]?.childrenIds || []) {
+                      for (const u of Object.values(data.unions)) {
+                        if (u.partnerIds.includes(cid)) queue.push(u.id);
+                      }
+                    }
+                  }
+                  return next;
+                });
+              }}
               onOpenGuide={() => setShowGuide(true)}
               namesOnly={namesOnly}
               onToggleNamesOnly={() => {

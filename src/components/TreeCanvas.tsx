@@ -42,6 +42,8 @@ interface TreeCanvasProps {
   onRenameSubtitle?: (text: string) => void;
   onOpenAllBranches?: () => void;
   onFoldBackBranches?: () => void;
+  /** One click opens this branch and everything below it */
+  onOpenBranch?: (unionId: string) => void;
 }
 
 const MIN_ZOOM = 0.35;
@@ -71,6 +73,7 @@ export function TreeCanvas({
   onRenameSubtitle,
   onOpenAllBranches,
   onFoldBackBranches,
+  onOpenBranch,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -537,14 +540,19 @@ export function TreeCanvas({
           aria-hidden="true"
         >
           {layout.connectors.map((c) => {
-            const pathD = buildRoundedArrowPath(c.fromX, c.fromY, c.toX, c.toY);
+            const pathD = c.points
+              ? c.points.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px} ${py}`).join(' ')
+              : buildRoundedArrowPath(c.fromX, c.fromY, c.toX, c.toY);
             const active =
               hasSelection &&
               selection.highlightedUnionIds.has(c.unionId) &&
               selection.highlightedPersonIds.has(c.childId);
             const arrowColor = active ? '#14532D' : '#57534E';
             const arrowY = c.toY;
-            const arrowD = `M ${c.toX - 5} ${arrowY - 6} L ${c.toX} ${arrowY} L ${c.toX + 5} ${arrowY - 6}`;
+            // Arrow points down into the chip, or right when the line enters from the side (wrapped rows)
+            const arrowD = c.points
+              ? `M ${c.toX - 6} ${arrowY - 5} L ${c.toX} ${arrowY} L ${c.toX - 6} ${arrowY + 5}`
+              : `M ${c.toX - 5} ${arrowY - 6} L ${c.toX} ${arrowY} L ${c.toX + 5} ${arrowY - 6}`;
             return (
               <g
                 key={`${c.unionId}_${c.childId}`}
@@ -677,7 +685,8 @@ export function TreeCanvas({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onToggleCollapse(b.unionId);
+                    if (onOpenBranch) onOpenBranch(b.unionId);
+                    else onToggleCollapse(b.unionId);
                   }}
                   style={{ left: `${b.midX - w / 2}px`, top: `${top}px`, width: `${w}px` }}
                   className="absolute z-20 h-10 rounded-xl bg-white border-2 border-[#14532D]/60 text-[#14532D] text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:bg-[#F2F8F4] hover:border-[#14532D] cursor-pointer smooth-500"
