@@ -51,6 +51,16 @@ if (isFirebaseConfigured) {
   auth = getAuth(app);
 }
 
+/** Firebase app (for the private share links), or null when Firebase keys are not set up */
+export function getFirebaseAppOrNull() {
+  return isFirebaseConfigured && getApps().length > 0 ? getApps()[0] : null;
+}
+
+/** Signed-in owner id, or null */
+export function getSignedInUid(): string | null {
+  return auth?.currentUser?.uid ?? null;
+}
+
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/spreadsheets',

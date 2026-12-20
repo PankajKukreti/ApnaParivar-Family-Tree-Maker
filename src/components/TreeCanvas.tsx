@@ -45,6 +45,8 @@ interface TreeCanvasProps {
   /** "Chart prepared for" details shown at the bottom right of the chart */
   preparedFor?: string;
   onChangePreparedFor?: (text: string) => void;
+  /** View-only share page: no Help button */
+  hideHelp?: boolean;
 }
 
 const MIN_ZOOM = 0.05;
@@ -73,6 +75,7 @@ export function TreeCanvas({
   onRenameSubtitle,
   preparedFor,
   onChangePreparedFor,
+  hideHelp,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -806,7 +809,7 @@ export function TreeCanvas({
           </button>
         </div>
 
-        <div className="relative">
+        {!hideHelp && <div className="relative">
           {helpOpen && (
             <div
               role="menu"
@@ -848,7 +851,7 @@ export function TreeCanvas({
           >
             <HelpCircle className="w-4 h-4" />
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -91,6 +91,7 @@ import {
 } from './components/Modals';
 import { GuidePage } from './components/GuidePage';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { ShareLinkModal } from './components/ShareLinkModal';
 import { AvatarCircle } from './components/AvatarCircle';
 import { SpreadsheetImportModal } from './components/SpreadsheetImportModal';
 import { ApnaParivarLogo } from './components/ApnaParivarLogo';
@@ -111,7 +112,7 @@ import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 /** Bump with every release so everyone can see which version is live (shown at the bottom of Settings) */
-const APP_VERSION = 'v6 · 20 Dec 2026';
+const APP_VERSION = 'v7 · 20 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -128,7 +129,8 @@ type ActiveModal =
   | { type: 'suggestions' }
   | { type: 'spreadsheetImport' }
   | { type: 'starterWizard' }
-  | { type: 'feedback' };
+  | { type: 'feedback' }
+  | { type: 'shareLink' };
 
 export default function App() {
   const [data, setData] = useState<FamilyTreeData>(() => loadTreeData());
@@ -1787,6 +1789,24 @@ export default function App() {
                     role="menuitem"
                     onClick={() => {
                       setSettingsOpen(false);
+                      setActiveModal({ type: 'shareLink' });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F7F5] cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[#14532D] flex items-center gap-2.5">
+                      <Share2 className="w-4 h-4" />
+                      Share view-only link
+                    </span>
+                    <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
+                      Private link with a password · read comments
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSettingsOpen(false);
                       setActiveModal({ type: 'googleSheets' });
                     }}
                     className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F7F5] cursor-pointer"
@@ -2325,6 +2345,20 @@ export default function App() {
         />
       )}
 
+
+      {activeModal.type === 'shareLink' && (
+        <ShareLinkModal
+          data={data}
+          preparedFor={preparedFor}
+          isSignedIn={Boolean(googleUser)}
+          onSignIn={async () => {
+            const res = await signInWithGoogle();
+            setGoogleUser(res.user);
+            setGoogleToken(res.accessToken);
+          }}
+          onClose={() => setActiveModal({ type: 'none' })}
+        />
+      )}
 
       {activeModal.type === 'googleSheets' && (
         <GoogleSheetsModal
