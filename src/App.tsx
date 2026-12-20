@@ -102,6 +102,7 @@ import {
   signOutGoogle,
 } from './utils/googleAuth';
 import { downloadFamilyTreePng } from './utils/pngExport';
+import { downloadFamilyTreePdf } from './utils/pdfExport';
 import { QuickStartModal } from './components/QuickStartModal';
 import { MobileTreeView } from './components/MobileTreeView';
 import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
@@ -170,6 +171,8 @@ export default function App() {
   const [confirmBackupInMenu, setConfirmBackupInMenu] = useState(false);
   const [confirmBlankInMenu, setConfirmBlankInMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [highlightSignIn, setHighlightSignIn] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [installAppFn, setInstallAppFn] = useState<(() => void) | null>(null);
   const [showQuickStart, setShowQuickStart] = useState(() => {
     try {
@@ -194,6 +197,16 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
   const removedTimerRef = useRef<number | null>(null);
   const modeTimerRef = useRef<number | null>(null);
+  const signInHintTimerRef = useRef<number | null>(null);
+  const allowingExitRef = useRef(false);
+  const backGuardRef = useRef({
+    showExitConfirm: false,
+    hasModal: false,
+    mobileMenuOpen: false,
+    settingsOpen: false,
+    showGuide: false,
+    selectedId: null as string | null,
+  });
 
   const isEditMode = roleMode === 'master';
   const peopleCount = Object.keys(data.people).length;
@@ -212,6 +225,12 @@ export default function App() {
     setSaveNotice(msg);
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => setSaveNotice(null), 2800);
+  }, []);
+
+  const triggerHighlightSignIn = useCallback(() => {
+    setHighlightSignIn(true);
+    if (signInHintTimerRef.current) window.clearTimeout(signInHintTimerRef.current);
+    signInHintTimerRef.current = window.setTimeout(() => setHighlightSignIn(false), 2800);
   }, []);
 
   // Auto-save every change safely on this device
@@ -414,9 +433,13 @@ export default function App() {
           target.isContentEditable);
 
       if (e.key === 'Escape') {
-        if (activeModal.type !== 'none') {
+        if (showExitConfirm) {
+          setShowExitConfirm(false);
+        } else if (activeModal.type !== 'none') {
           // ModalFrame handles its own Esc (including Discard guard!)
           return;
+        } else if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
         } else if (settingsOpen) {
           setSettingsOpen(false);
           setConfirmResetInMenu(false);
@@ -463,7 +486,58 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal.type, settingsOpen, searchOpen, showGuide, selectedId, isEditMode, handleUndo, handleRedo, focusPerson]);
+  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, searchOpen, showGuide, selectedId, isEditMode, handleUndo, handleRedo, focusPerson]);
+
+  // Keep latest UI overlay state accessible inside our single popstate guard listener
+  useEffect(() => {
+    backGuardRef.current = {
+      showExitConfirm,
+      hasModal: activeModal.type !== 'none',
+      mobileMenuOpen,
+      settingsOpen,
+      showGuide,
+      selectedId,
+    };
+  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, selectedId]);
+
+  // Smart phone Back button guard: close overlays step-by-step, then ask before exiting
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const state = window.history.state as { apnaParivarGuard?: boolean } | null;
+    if (!state?.apnaParivarGuard) {
+      window.history.pushState({ apnaParivarGuard: true }, '');
+    }
+
+    const onPopState = () => {
+      if (allowingExitRef.current) return;
+      const snap = backGuardRef.current;
+
+      if (snap.showExitConfirm) {
+        setShowExitConfirm(false);
+      } else if (snap.hasModal) {
+        setActiveModal({ type: 'none' });
+      } else if (snap.mobileMenuOpen) {
+        setMobileMenuOpen(false);
+      } else if (snap.settingsOpen) {
+        setSettingsOpen(false);
+        setConfirmResetInMenu(false);
+      } else if (snap.showGuide) {
+        setShowGuide(false);
+      } else if (snap.selectedId) {
+        focusPerson(null);
+      } else {
+        setShowExitConfirm(true);
+      }
+
+      window.history.pushState({ apnaParivarGuard: true }, '');
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (signInHintTimerRef.current) window.clearTimeout(signInHintTimerRef.current);
+    };
+  }, [focusPerson]);
 
   // Synchronous print call (no 120ms delay that browsers block!)
   const triggerPrintNow = useCallback(
@@ -1165,6 +1239,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                triggerHighlightSignIn();
                 if (typeof window !== 'undefined' && window.innerWidth < 768) {
                   setMobileMenuOpen(true);
                 } else {
@@ -1192,16 +1267,15 @@ export default function App() {
             onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
             onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
             onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
-            onShare={handleShareApp}
             onStartBlankAdd={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
             onOpenSpreadsheet={() => setActiveModal({ type: 'spreadsheetImport' })}
           />
 
-          {/* Clean Single-Row Mobile Top Bar (< 768px): Left ☰ Menu + Search (zero clutter or overlap!) */}
+          {/* Solid Opaque Single-Row Mobile Top Bar (< 768px): flush with sticky generation chips */}
           <div
-            className={`no-print md:hidden fixed left-3 right-3 z-30 flex items-center gap-2 select-none ${
-              showDemoBanner ? 'top-8' : 'top-2.5'
-            }`}
+            className={`no-print md:hidden fixed left-0 right-0 z-30 flex items-center gap-2 px-3 pt-2 pb-2 select-none smooth-500 ${
+              isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]'
+            } ${showDemoBanner ? 'top-6' : 'top-0'}`}
           >
             <button
               type="button"
@@ -1332,7 +1406,7 @@ export default function App() {
                 className="h-9 px-3.5 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-4 h-4 text-[#44403C]" />
-                <span>Print / PDF</span>
+                <span>Download</span>
               </button>
 
               <span className="h-5 w-px bg-[#E5E5E0]" aria-hidden="true" />
@@ -2113,8 +2187,16 @@ export default function App() {
             onClose={() => focusPerson(null)}
             onJumpToPerson={(id) => focusPerson(id)}
             onDownloadPersonTree={(id) => {
+              const personSelection = computeSelectionContext(data, id, generations);
               focusPerson(id);
-              openPrintPreview('direct');
+              showNotice('Creating PDF...');
+              void downloadFamilyTreePdf(data, generations, personSelection, 'direct')
+                .then(({ filename, pageCount }) => {
+                  showNotice(`PDF saved (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}): ${filename}`);
+                })
+                .catch(() => {
+                  showNotice('Could not create PDF right now');
+                });
             }}
             onQuickUpdatePhoto={handleQuickUpdatePhoto}
             onQuickUpdateCover={handleQuickUpdateCover}
@@ -2222,7 +2304,16 @@ export default function App() {
         <DownloadConfirmModal
           treeTitle={data.treeTitle}
           selectedPersonName={selectedId && data.people[selectedId] ? formatFullName(data.people[selectedId]) : null}
-          onChoosePdf={(scope) => openPrintPreview(scope)}
+          onDownloadPdf={async (scope) => {
+            showNotice('Creating PDF...');
+            try {
+              const { filename, pageCount } = await downloadFamilyTreePdf(data, generations, selection, scope);
+              showNotice(`PDF saved (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}): ${filename}`);
+            } catch {
+              showNotice('Could not create PDF right now');
+            }
+          }}
+          onPreviewPdf={(scope) => openPrintPreview(scope)}
           onChoosePng={async () => {
             showNotice('Preparing image for sharing...');
             await downloadFamilyTreePng(data, layout);
@@ -2237,6 +2328,7 @@ export default function App() {
           user={googleUser}
           accessToken={googleToken}
           currentTree={data}
+          highlightSignIn={highlightSignIn}
           onSignIn={async () => {
             const res = await signInWithGoogle();
             setGoogleUser(res.user);
@@ -2324,6 +2416,7 @@ export default function App() {
         isEditMode={isEditMode}
         openSuggestionsCount={openSuggestionsCount}
         googleUser={googleUser}
+        highlightSignIn={highlightSignIn}
         canInstallApp={Boolean(installAppFn)}
         onInstallApp={() => installAppFn?.()}
         onGoogleSignIn={async () => {
@@ -2410,6 +2503,51 @@ export default function App() {
             }
           }}
         />
+      )}
+
+      {/* Calm in-app Exit Confirmation Dialog for accidental phone Back presses */}
+      {showExitConfirm && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exit-confirm-title"
+          onClick={() => setShowExitConfirm(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 id="exit-confirm-title" className="font-display text-lg font-semibold text-[#1C1917]">
+                Leave ApnaParivar?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                Your family tree is saved safely on this device.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="flex-1 h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  allowingExitRef.current = true;
+                  setShowExitConfirm(false);
+                  window.history.go(-2);
+                }}
+                className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

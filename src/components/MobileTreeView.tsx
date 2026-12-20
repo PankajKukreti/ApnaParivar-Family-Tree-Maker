@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Baby,
   ChevronDown,
@@ -6,7 +6,6 @@ import {
   Heart,
   MapPin,
   Plus,
-  Share2,
   UserPlus,
 } from 'lucide-react';
 import { FamilyTreeData, Person } from '../types/family';
@@ -31,7 +30,6 @@ interface MobileTreeViewProps {
   onQuickAddParents: (personId: string) => void;
   onQuickAddSpouse: (personId: string) => void;
   onQuickAddChild: (personId: string) => void;
-  onShare: () => void;
   onStartBlankAdd: () => void;
   onOpenSpreadsheet: () => void;
 }
@@ -58,12 +56,14 @@ export function MobileTreeView({
   onQuickAddParents,
   onQuickAddSpouse,
   onQuickAddChild,
-  onShare,
   onStartBlankAdd,
   onOpenSpreadsheet,
 }: MobileTreeViewProps) {
   const [activeGenFilter, setActiveGenFilter] = useState<number | 'all' | 'line'>('all');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const chipStripRef = useRef<HTMLDivElement>(null);
+  const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const touchStartRef = useRef<{ x: number; y: number; skip: boolean } | null>(null);
 
   const peopleList = useMemo(() => Object.values(data.people), [data.people]);
 
@@ -74,6 +74,51 @@ export function MobileTreeView({
     }
     return Array.from(set).sort((a, b) => a - b);
   }, [peopleList, generations]);
+
+  const filterOrder = useMemo<Array<number | 'all' | 'line'>>(
+    () => ['all', ...(selection.selectedId ? (['line'] as const) : []), ...distinctGens],
+    [selection.selectedId, distinctGens]
+  );
+
+  // Fall back gracefully if the selected person is cleared while viewing "Selected Line"
+  useEffect(() => {
+    if (activeGenFilter === 'line' && !selection.selectedId) {
+      setActiveGenFilter('all');
+    }
+  }, [activeGenFilter, selection.selectedId]);
+
+  // Smoothly scroll active chip into center view when swiping or tapping
+  useEffect(() => {
+    const activeChip = chipRefs.current[String(activeGenFilter)];
+    if (activeChip) {
+      activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeGenFilter]);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const target = e.target as Node | null;
+    const insideChipStrip = Boolean(target && chipStripRef.current?.contains(target));
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, skip: insideChipStrip };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.skip || e.changedTouches.length !== 1) return;
+    const touch = e.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) <= 55 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    const idx = filterOrder.indexOf(activeGenFilter);
+    if (idx === -1) return;
+    if (dx < 0 && idx < filterOrder.length - 1) {
+      setActiveGenFilter(filterOrder[idx + 1]);
+    } else if (dx > 0 && idx > 0) {
+      setActiveGenFilter(filterOrder[idx - 1]);
+    }
+  };
 
   const toggleBranch = (personId: string) => {
     setCollapsedIds((prev) => {
@@ -126,6 +171,7 @@ export function MobileTreeView({
       hasChildren?: boolean;
       childCount?: number;
       isCollapsed?: boolean;
+      showParentsLine?: boolean;
       onToggleCollapse?: () => void;
     }
   ) => {
@@ -139,6 +185,15 @@ export function MobileTreeView({
     const spouses = (opts?.spouseIds || [])
       .map((id) => data.people[id])
       .filter(Boolean);
+    const parentNames = opts?.showParentsLine
+      ? getParentIds(data, person.id)
+          .map((pid) => data.people[pid]?.name)
+          .filter((name): name is string => Boolean(name))
+      : [];
+    const childOfLabel =
+      parentNames.length > 0
+        ? `${person.gender === 'male' ? 'Son' : person.gender === 'female' ? 'Daughter' : 'Child'} of ${parentNames.join(' & ')}`
+        : null;
 
     const genBadgeColor =
       gen === 1
@@ -187,6 +242,11 @@ export function MobileTreeView({
                   </span>
                 )}
               </p>
+              {childOfLabel && (
+                <p className="text-[11.5px] font-medium text-[#14532D] mt-0.5 leading-snug truncate">
+                  {childOfLabel}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px] text-[#66635E]">
                 <span
                   className="px-1.5 py-0.5 rounded-md font-semibold text-[10px]"
@@ -343,8 +403,8 @@ export function MobileTreeView({
     );
   };
 
-  const stickyTopClass = showDemoBanner ? 'top-[86px]' : 'top-[62px]';
-  const feedTopPadClass = showDemoBanner ? 'pt-[92px]' : 'pt-[68px]';
+  const stickyTopClass = showDemoBanner ? 'top-[84px]' : 'top-[60px]';
+  const feedTopPadClass = showDemoBanner ? 'pt-[84px]' : 'pt-[60px]';
   const feedBgClass = isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]';
 
   if (peopleList.length === 0) {
@@ -379,35 +439,31 @@ export function MobileTreeView({
   }
 
   return (
-    <div className={`md:hidden fixed inset-0 overflow-y-auto smooth-500 ${feedBgClass}`}>
+    <div
+      className={`md:hidden fixed inset-0 overflow-y-auto overscroll-contain smooth-500 ${feedBgClass}`}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       <div className={`${feedTopPadClass} pb-28 px-3.5 max-w-lg mx-auto space-y-3`}>
-        {/* Clean feed title & single member count (no duplicate top pill!) */}
-        <div className="flex items-end justify-between gap-2 px-0.5 pt-1">
-          <div className="min-w-0">
-            <h1 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight truncate">
-              {data.treeTitle || 'Family Tree'}
-            </h1>
-            <p className="text-xs text-[#66635E] mt-0.5 tabular-nums">
-              {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Tap any card for details
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onShare}
-            className="h-8 px-3 rounded-full bg-[#14532D] text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-          >
-            <Share2 className="w-3 h-3" />
-            Share
-          </button>
+        {/* Clean feed title & single member count */}
+        <div className="px-0.5 pt-2">
+          <h1 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight truncate">
+            {data.treeTitle || 'Family Tree'}
+          </h1>
+          <p className="text-xs text-[#66635E] mt-0.5 tabular-nums">
+            {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Swipe left or right for generations
+          </p>
         </div>
 
-        {/* Sticky Instagram-style horizontal generation filter chips */}
+        {/* Solid opaque sticky generation filter chips flush under mobile top bar */}
         <div
-          className={`sticky ${stickyTopClass} z-10 -mx-3.5 px-3.5 py-2 backdrop-blur-[8px] flex gap-1.5 overflow-x-auto no-scrollbar ${
-            isEditMode ? 'bg-[#EFECE5]/90' : 'bg-[#F7F7F5]/90'
-          }`}
+          ref={chipStripRef}
+          className={`sticky ${stickyTopClass} z-20 -mx-3.5 px-3.5 py-2 border-b border-[#E5E5E0] flex gap-1.5 overflow-x-auto no-scrollbar ${feedBgClass}`}
         >
           <button
+            ref={(el) => {
+              chipRefs.current['all'] = el;
+            }}
             type="button"
             onClick={() => setActiveGenFilter('all')}
             className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
@@ -421,6 +477,9 @@ export function MobileTreeView({
 
           {selection.selectedId && (
             <button
+              ref={(el) => {
+                chipRefs.current['line'] = el;
+              }}
               type="button"
               onClick={() => setActiveGenFilter('line')}
               className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
@@ -436,6 +495,9 @@ export function MobileTreeView({
           {distinctGens.map((gen) => (
             <button
               key={gen}
+              ref={(el) => {
+                chipRefs.current[String(gen)] = el;
+              }}
               type="button"
               onClick={() => setActiveGenFilter(gen)}
               className={`h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border cursor-pointer ${
@@ -454,7 +516,9 @@ export function MobileTreeView({
           {activeGenFilter === 'all'
             ? groupedRoots.map((root) => renderBranchThread(root, 0, new Set<string>()))
             : filteredFlatList.map((p) => (
-                <div key={p.id}>{renderPersonCard(p)}</div>
+                <div key={p.id}>
+                  {renderPersonCard(p, { showParentsLine: true })}
+                </div>
               ))}
         </div>
 

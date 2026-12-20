@@ -32,6 +32,7 @@ import {
   getAvatarPalette,
   getChildrenIdsForPerson,
   getInitials,
+  getParentIds,
   getSpouseId,
   getSpouseSummary,
   getUnionsForPerson,
@@ -1331,16 +1332,8 @@ export function PrintPreviewModal({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={onDownloadBackup}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Backup Copy
-            </button>
-            <button
-              type="button"
               onClick={() => onPrintNow(scope)}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              className="hidden md:inline-flex min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               Print
@@ -1406,11 +1399,17 @@ export function PrintPreviewModal({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2">
-                      {row.people.map((p) => {
+                      {row.people.map((p, pIdx) => {
                         const kids = getChildrenIdsForPerson(data, p.id).length;
                         const spouseSummary = getSpouseSummary(data, p.id);
+                        const parentIds = getParentIds(data, p.id);
+                        const parentNames = parentIds
+                          .map((pid) => data.people[pid]?.name)
+                          .filter(Boolean);
+                        const relWord = p.gender === 'female' ? 'Daughter of' : p.gender === 'male' ? 'Son of' : 'Child of';
                         const isSelf = p.id === selection.selectedId;
-                        const prefix = [p.isLate ? 'LATE' : '', p.title ? p.title.toUpperCase() : '']
+                        const refCode = `${row.gen}${String.fromCharCode(65 + (pIdx % 26))}`;
+                        const prefix = [`[${refCode}]`, p.isLate ? 'LATE' : '', p.title ? p.title.toUpperCase() : '']
                           .filter(Boolean)
                           .join(' · ');
                         return (
@@ -1439,6 +1438,11 @@ export function PrintPreviewModal({
                                   </span>
                                 ) : null}
                               </p>
+                              {parentNames.length > 0 && (
+                                <p className="text-[10px] font-semibold text-[#14532D] truncate">
+                                  {relWord} {parentNames.join(' & ')}
+                                </p>
+                              )}
                               {spouseSummary && (
                                 <p className="text-[10.5px] text-[#44403C] truncate">
                                   {spouseSummary}

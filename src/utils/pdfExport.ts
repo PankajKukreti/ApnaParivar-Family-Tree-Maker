@@ -5,6 +5,7 @@ import {
   SelectionContext,
   getChildrenIdsForPerson,
   getLifespanText,
+  getParentIds,
   getSpouseSummary,
   ordinal,
 } from './lineage';
@@ -142,10 +143,24 @@ function buildEditorialRows(
     .map(Number)
     .sort((a, b) => a - b);
 
+  const refById: Record<string, string> = {};
+  const toAlpha = (index: number): string => {
+    let n = index;
+    let out = '';
+    do {
+      out = String.fromCharCode(65 + (n % 26)) + out;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return out;
+  };
+
   const rows: EditorialRow[] = sortedGens.map((gen) => {
     const people = (byGen[gen] || []).sort(
       (a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name)
     );
+    people.forEach((p, idx) => {
+      refById[p.id] = `${gen}${toAlpha(idx)}`;
+    });
     return {
       gen,
       title: selection.rowLabelByGen[gen]?.title || `${ordinal(gen)} Generation`,
@@ -154,6 +169,9 @@ function buildEditorialRows(
       people,
     };
   });
+
+  // Expose ref map cleanly via return augmentation below
+  (rows as EditorialRow[] & { refById?: Record<string, string> }).refById = refById;
 
   const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
   const pdfTitle = selectedPerson
@@ -218,14 +236,17 @@ export async function downloadFamilyTreePdf(
     year: 'numeric',
   });
 
+  const refById: Record<string, string> =
+    (rows as EditorialRow[] & { refById?: Record<string, string> }).refById || {};
+
   // Grid & real measured vertical metrics (guaranteed zero overlap!)
   const COLS = 3;
   const COL_GAP = 7;
-  const ENTRY_H = 19;
-  const ENTRY_GAP_Y = 3.5;
+  const ENTRY_H = 22.8;
+  const ENTRY_GAP_Y = 3.2;
   const SECTION_HEADER_H = 9.5;
-  const SECTION_BOTTOM_PAD = 6;
-  const BODY_TOP = 30;
+  const SECTION_BOTTOM_PAD = 5.5;
+  const BODY_TOP = 32.5;
   const BODY_BOTTOM = pageH - 14;
   const AVATAR_R = 6.2;
 
@@ -265,6 +286,12 @@ export async function downloadFamilyTreePdf(
     doc.line(marginX, 23.8, pageW - marginX, 23.8);
     doc.setLineWidth(0.18);
     doc.line(marginX, 24.9, pageW - marginX, 24.9);
+
+    // Concise legend explaining [1A] parent-child reference codes
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(6.6);
+    doc.setTextColor(100, 106, 98);
+    doc.text('Guide: Codes like [1A] link each child directly to their parents across generations and pages.', marginX, 28.8);
   };
 
   const drawFooter = () => {
@@ -401,38 +428,61 @@ export async function downloadFamilyTreePdf(
         const textX = ex + AVATAR_R * 2 + 4;
         const maxTextW = Math.max(colW - (AVATAR_R * 2 + 5.5), 24);
 
-        // Line 1: Tiny quiet title / Late prefix (smaller than name!)
+        // Line 1: Tiny ref code + quiet title / Late prefix (smaller than name!)
+        const myRef = refById[p.id];
         const prefixParts: string[] = [];
+        if (myRef) prefixParts.push(`[${myRef}]`);
         if (p.isLate) prefixParts.push('LATE');
         if (p.title) prefixParts.push(p.title.toUpperCase());
         const prefixLine = prefixParts.join(' · ');
         if (prefixLine) {
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(6);
-          doc.setTextColor(p.isLate ? 153 : 120, p.isLate ? 75 : 116, p.isLate ? 75 : 108);
-          doc.text(prefixLine, textX, ey + 4.1);
+          doc.setTextColor(p.isLate ? 153 : 100, p.isLate ? 75 : 106, p.isLate ? 75 : 98);
+          doc.text(prefixLine, textX, ey + 4);
         }
 
         // Line 2: Bigger bold editorial serif Name (primary focus!)
         doc.setFont('times', 'bold');
-        doc.setFontSize(11.5);
+        doc.setFontSize(11.3);
         doc.setTextColor(28, 25, 23);
-        const nameY = prefixLine ? ey + 9.2 : ey + 7.2;
+        const nameY = prefixLine ? ey + 8.9 : ey + 6.9;
         const displayName = p.nickname ? `${p.name} (${p.nickname})` : p.name;
         doc.text(truncateText(doc, displayName, maxTextW), textX, nameY);
 
-        // Line 3: Quiet Spouse line
-        const spouseSummary = getSpouseSummary(data, p.id);
-        let metaY = nameY + 4.2;
-        if (spouseSummary) {
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(7.1);
-          doc.setTextColor(68, 64, 60);
-          doc.text(truncateText(doc, spouseSummary, maxTextW), textX, metaY);
-          metaY += 3.6;
+        // Line 3: Explicit parent lineage link (so readers ALWAYS know whose child this person is!)
+        const parentIds = getParentIds(data, p.id);
+        let metaY = nameY + 3.9;
+        if (parentIds.length > 0) {
+          const parentLabels = parentIds
+            .map((pid) => {
+              const pr = data.people[pid];
+              if (!pr) return null;
+              const pref = refById[pid] ? ` [${refById[pid]}]` : '';
+              return `${pr.name}${pref}`;
+            })
+            .filter(Boolean);
+          if (parentLabels.length > 0) {
+            const relWord = p.gender === 'female' ? 'Daughter of' : p.gender === 'male' ? 'Son of' : 'Child of';
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6.5);
+            doc.setTextColor(20, 83, 45);
+            doc.text(truncateText(doc, `${relWord} ${parentLabels.join(' & ')}`, maxTextW), textX, metaY);
+            metaY += 3.5;
+          }
         }
 
-        // Line 4: Concise life details (marital · city · years · kids)
+        // Line 4: Quiet Spouse line
+        const spouseSummary = getSpouseSummary(data, p.id);
+        if (spouseSummary) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.9);
+          doc.setTextColor(68, 64, 60);
+          doc.text(truncateText(doc, spouseSummary, maxTextW), textX, metaY);
+          metaY += 3.4;
+        }
+
+        // Line 5: Concise life details (marital · city · years · kids)
         const kids = getChildrenIdsForPerson(data, p.id).length;
         const metaParts = [MARITAL_LABELS[p.maritalStatus]];
         if (p.hometown) metaParts.push(p.hometown);
@@ -440,9 +490,9 @@ export async function downloadFamilyTreePdf(
         if (life && life !== 'Late') metaParts.push(life);
         if (kids > 0) metaParts.push(`${kids} ${kids === 1 ? 'child' : 'children'}`);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.6);
+        doc.setFontSize(6.3);
         doc.setTextColor(115, 110, 102);
-        doc.text(truncateText(doc, metaParts.join(' · '), maxTextW), textX, Math.min(metaY, ey + ENTRY_H - 2.3));
+        doc.text(truncateText(doc, metaParts.join(' · '), maxTextW), textX, Math.min(metaY, ey + ENTRY_H - 1.9));
       });
 
       const blockH =

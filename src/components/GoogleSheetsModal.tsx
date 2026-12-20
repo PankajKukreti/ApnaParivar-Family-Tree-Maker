@@ -33,6 +33,7 @@ interface GoogleSheetsModalProps {
   user: User | null;
   accessToken: string | null;
   currentTree: FamilyTreeData;
+  highlightSignIn?: boolean;
   onSignIn: () => Promise<string | null>;
   onSignOut: () => Promise<void>;
   onTokenExpired: () => void;
@@ -70,6 +71,7 @@ export function GoogleSheetsModal({
   user,
   accessToken,
   currentTree,
+  highlightSignIn = false,
   onSignIn,
   onSignOut,
   onTokenExpired,
@@ -306,7 +308,11 @@ export function GoogleSheetsModal({
                 type="button"
                 disabled={busy}
                 onClick={handleConnectClick}
-                className="mx-auto inline-flex items-center justify-center gap-3 min-h-[46px] px-6 rounded-full bg-white border border-[#D4D4CE] hover:bg-[#F7F7F4] hover:border-[#14532D]/40 text-sm font-medium text-[#1C1917] shadow-xs cursor-pointer disabled:opacity-60"
+                className={`mx-auto inline-flex items-center justify-center gap-3 min-h-[46px] px-6 rounded-full bg-white border hover:bg-[#F7F7F4] hover:border-[#14532D]/40 text-sm font-medium text-[#1C1917] shadow-xs cursor-pointer disabled:opacity-60 ${
+                  highlightSignIn
+                    ? 'border-[#14532D] ring-2 ring-[#14532D]/35 settings-landing-pulse'
+                    : 'border-[#D4D4CE]'
+                }`}
               >
                 {busy ? (
                   <Loader2 className="w-4 h-4 animate-spin text-[#14532D]" />

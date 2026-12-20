@@ -12,7 +12,6 @@ import {
   LogIn,
   LogOut,
   Pencil,
-  Printer,
   RotateCcw,
   Share2,
   Upload,
@@ -27,13 +26,14 @@ interface MobileMenuDrawerProps {
   isEditMode: boolean;
   openSuggestionsCount: number;
   googleUser: User | null;
+  highlightSignIn?: boolean;
   canInstallApp: boolean;
   onInstallApp: () => void;
   onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
   onOpenGoogleSheets: () => void;
   onOpenDownload: () => void;
-  onOpenPrint: () => void;
+  onOpenPrint?: () => void;
   onOpenSpreadsheetImport: () => void;
   onSaveBackupCopy: () => void;
   onOpenRelationshipFinder: () => void;
@@ -47,8 +47,16 @@ interface MobileMenuDrawerProps {
   onResetSample: () => void;
 }
 
+function SectionHeading({ label }: { label: string }) {
+  return (
+    <p className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-[#8C8276]">
+      {label}
+    </p>
+  );
+}
+
 /**
- * Calm, full-height slide-out left drawer menu for mobile (< 768px).
+ * Calm, clearly categorized slide-out left drawer menu for mobile (< 768px).
  * Sits above every floating pill and search bar (z-[60]) so nothing ever overlaps it.
  */
 export function MobileMenuDrawer({
@@ -57,13 +65,13 @@ export function MobileMenuDrawer({
   isEditMode,
   openSuggestionsCount,
   googleUser,
+  highlightSignIn = false,
   canInstallApp,
   onInstallApp,
   onGoogleSignIn,
   onGoogleSignOut,
   onOpenGoogleSheets,
   onOpenDownload,
-  onOpenPrint,
   onOpenSpreadsheetImport,
   onSaveBackupCopy,
   onOpenRelationshipFinder,
@@ -149,9 +157,9 @@ export function MobileMenuDrawer({
           </button>
         </div>
 
-        {/* Scrollable menu body */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-          {/* Optional Google Login / Logout Card (Gmail / Drive feel) */}
+        {/* Scrollable categorized menu body */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-1">
+          {/* Account (Optional Google Sign-In / Log out) */}
           <div className="rounded-2xl bg-[#F7F7F4] border border-[#EAE7E0] p-3 mb-2 space-y-2.5">
             {googleUser ? (
               <>
@@ -206,7 +214,11 @@ export function MobileMenuDrawer({
                   type="button"
                   disabled={authBusy}
                   onClick={() => void handleSignInClick()}
-                  className="w-full h-10 rounded-xl bg-white border border-[#D4D4CE] hover:bg-[#FAF9F7] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50"
+                  className={`w-full h-10 rounded-xl bg-white border hover:bg-[#FAF9F7] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50 ${
+                    highlightSignIn
+                      ? 'border-[#14532D] ring-2 ring-[#14532D]/35 settings-landing-pulse'
+                      : 'border-[#D4D4CE]'
+                  }`}
                 >
                   <LogIn className="w-4 h-4 text-[#14532D]" />
                   {authBusy ? 'Signing in...' : 'Sign in with Google'}
@@ -218,10 +230,13 @@ export function MobileMenuDrawer({
             )}
           </div>
 
+          {/* Category 1: Data & Backup */}
+          <SectionHeading label="Data & Backup" />
+
           <button
             type="button"
             onClick={() => runAndClose(onOpenDownload)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#44403C]" />
             Download PDF / Image
@@ -229,17 +244,8 @@ export function MobileMenuDrawer({
 
           <button
             type="button"
-            onClick={() => runAndClose(onOpenPrint)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-[#44403C]" />
-            Print Preview
-          </button>
-
-          <button
-            type="button"
             onClick={() => runAndClose(onOpenSpreadsheetImport)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4 text-[#44403C]" />
             Import Spreadsheet (.csv)
@@ -249,7 +255,7 @@ export function MobileMenuDrawer({
             <button
               type="button"
               onClick={() => setConfirmBackup(true)}
-              className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+              className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
             >
               <Copy className="w-4 h-4 text-[#44403C]" />
               Save Backup Copy
@@ -278,12 +284,26 @@ export function MobileMenuDrawer({
             </div>
           )}
 
-          <hr className="border-[#EFECE6] my-1.5" />
+          {isEditMode && (
+            <button
+              type="button"
+              onClick={() => runAndClose(onOpenRestoreBackup)}
+              className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-[#44403C]" />
+              Restore Saved Copy
+            </button>
+          )}
+
+          <hr className="border-[#EFECE6] my-2" />
+
+          {/* Category 2: Family Tools */}
+          <SectionHeading label="Family Tools" />
 
           <button
             type="button"
             onClick={() => runAndClose(onOpenRelationshipFinder)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <GitFork className="w-4 h-4 text-[#44403C]" />
             Relationship Finder
@@ -292,47 +312,39 @@ export function MobileMenuDrawer({
           <button
             type="button"
             onClick={() => runAndClose(onOpenDates)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <CalendarHeart className="w-4 h-4 text-[#44403C]" />
             Birthdays &amp; Dates
           </button>
 
           {isEditMode && (
-            <>
-              <button
-                type="button"
-                onClick={() => runAndClose(onOpenRestoreBackup)}
-                className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
-              >
-                <Upload className="w-4 h-4 text-[#44403C]" />
-                Restore Saved Copy
-              </button>
-
-              <button
-                type="button"
-                onClick={() => runAndClose(onOpenSuggestions)}
-                className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center justify-between gap-2 cursor-pointer"
-              >
-                <span className="flex items-center gap-3">
-                  <Inbox className="w-4 h-4 text-[#44403C]" />
-                  Family Notes
+            <button
+              type="button"
+              onClick={() => runAndClose(onOpenSuggestions)}
+              className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="flex items-center gap-3">
+                <Inbox className="w-4 h-4 text-[#44403C]" />
+                Family Notes
+              </span>
+              {openSuggestionsCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#14532D] text-[11px] font-semibold tabular-nums">
+                  {openSuggestionsCount}
                 </span>
-                {openSuggestionsCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#14532D] text-[11px] font-semibold tabular-nums">
-                    {openSuggestionsCount}
-                  </span>
-                )}
-              </button>
-            </>
+              )}
+            </button>
           )}
 
-          <hr className="border-[#EFECE6] my-1.5" />
+          <hr className="border-[#EFECE6] my-2" />
+
+          {/* Category 3: Help & Sharing */}
+          <SectionHeading label="Help & Sharing" />
 
           <button
             type="button"
             onClick={() => runAndClose(onOpenQuickStart)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <Pencil className="w-4 h-4 text-[#44403C]" />
             Quick Start Guide
@@ -341,26 +353,17 @@ export function MobileMenuDrawer({
           <button
             type="button"
             onClick={() => runAndClose(onOpenGuide)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+            className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
           >
             <HelpCircle className="w-4 h-4 text-[#44403C]" />
             How It Works &amp; FAQ
-          </button>
-
-          <button
-            type="button"
-            onClick={() => runAndClose(onShareApp)}
-            className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-semibold text-[#14532D] hover:bg-[#F4F7F5] flex items-center gap-3 cursor-pointer"
-          >
-            <Share2 className="w-4 h-4" />
-            Share ApnaParivar
           </button>
 
           {canInstallApp && (
             <button
               type="button"
               onClick={() => runAndClose(onInstallApp)}
-              className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-semibold text-[#14532D] bg-[#EAF3EE] flex items-center gap-3 cursor-pointer"
+              className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-semibold text-[#14532D] bg-[#EAF3EE] flex items-center gap-3 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               Install ApnaParivar
@@ -369,7 +372,10 @@ export function MobileMenuDrawer({
 
           {isEditMode && (
             <>
-              <hr className="border-[#EFECE6] my-1.5" />
+              <hr className="border-[#EFECE6] my-2" />
+
+              {/* Category 4: Manage Tree (Edit Mode only) */}
+              <SectionHeading label="Manage Tree" />
 
               {!confirmBlank ? (
                 <button
@@ -378,7 +384,7 @@ export function MobileMenuDrawer({
                     setConfirmBlank(true);
                     setConfirmReset(false);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
+                  className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-3 cursor-pointer"
                 >
                   <FilePlus2 className="w-4 h-4 text-[#14532D]" />
                   Start Blank Tree
@@ -414,7 +420,7 @@ export function MobileMenuDrawer({
                     setConfirmReset(true);
                     setConfirmBlank(false);
                   }}
-                  className="w-full min-h-[44px] px-3 rounded-xl text-left text-[13px] font-medium text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-3 cursor-pointer"
+                  className="w-full min-h-[42px] px-3 rounded-xl text-left text-[13px] font-medium text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-3 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                   Start Over with Example
@@ -446,9 +452,19 @@ export function MobileMenuDrawer({
           )}
         </div>
 
-        {/* Quiet maker credit footer */}
-        <div className="px-4 py-3 border-t border-[#EFECE6] text-[11px] text-[#78746E] shrink-0">
-          Made by <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
+        {/* Prominent Share button pinned right above maker credit */}
+        <div className="p-3 border-t border-[#EFECE6] bg-[#FAF9F7] space-y-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => runAndClose(onShareApp)}
+            className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          >
+            <Share2 className="w-4 h-4" />
+            Share ApnaParivar
+          </button>
+          <p className="text-[11px] text-[#78746E] text-center">
+            Made by <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
+          </p>
         </div>
       </aside>
     </div>

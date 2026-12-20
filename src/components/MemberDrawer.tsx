@@ -269,21 +269,39 @@ export function MemberDrawer({
 
   return (
     <>
-      <div
-        className="md:hidden fixed inset-0 z-40 bg-black/35 backdrop-blur-[1.5px] no-print"
-        onClick={onClose}
-        aria-hidden="true"
-      />
       <aside
         aria-label="Selected family member profile"
-        className={`fixed z-50 floating-pill flex flex-col overflow-hidden smooth-500 no-print left-0 right-0 bottom-0 max-h-[88vh] rounded-t-3xl md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
+        className={`fixed z-50 flex flex-col overflow-hidden smooth-500 no-print inset-0 max-h-none rounded-none bg-white md:floating-pill md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
           showDemoBanner ? 'md:top-[90px]' : 'md:top-[72px]'
         }`}
       >
-        <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2.5 mb-1 shrink-0" aria-hidden="true" />
-        <div className="flex-1 overflow-y-auto pb-4 md:pb-0">
+        {/* Compact sticky mobile top bar so photos & header scroll naturally without clipping */}
+        <div className="md:hidden sticky top-0 z-20 h-12 px-2 bg-white border-b border-[#EFECE6] flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to family list"
+            className="h-9 px-2 rounded-full text-[#1C1917] hover:bg-[#F5F5F1] text-[13px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Back
+          </button>
+          <span className="text-[13.5px] font-semibold text-[#1C1917] truncate text-center flex-1">
+            {person.name}
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close profile"
+            className="w-9 h-9 rounded-full text-[#57544F] hover:bg-[#F5F5F1] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto bg-white pb-6 md:pb-0 md:bg-transparent">
           {/* 1. Profile Cover Photo Banner */}
-          <div className="relative h-28 w-full bg-[#ECECE6] overflow-hidden shrink-0">
+          <div className="relative h-32 md:h-28 w-full bg-[#ECECE6] overflow-hidden shrink-0">
             <img
               src={coverSrc}
               alt=""
@@ -315,7 +333,7 @@ export function MemberDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close profile"
-              className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#1C1917] flex items-center justify-center shadow-xs backdrop-blur-[4px] cursor-pointer"
+              className="hidden md:flex absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#1C1917] items-center justify-center shadow-xs backdrop-blur-[4px] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -435,14 +453,14 @@ export function MemberDrawer({
             </div>
             {avatarError && <p className="text-[11px] text-[#991B1B] mt-1.5">{avatarError}</p>}
 
-            {/* #2 Most Important Action: Bold full-width Download Family Tree CTA right under identity */}
+            {/* #2 Most Important Action: Direct 1-tap PDF download for this person */}
             <button
               type="button"
               onClick={() => onDownloadPersonTree(personId)}
               className="mt-4 w-full h-11 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              Download Family Tree
+              Download PDF
             </button>
 
             {/* 4. About / Family Note right under identity */}
