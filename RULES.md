@@ -8,7 +8,7 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 
 1. **Simple & No Unrequested Extras:** Choose the easiest reliable option that works. Do not add unrequested icons, decorative clutter, or chatbots.
 2. **Readable in 10 Seconds:** Clean plain-language English everywhere (no technical jargon like `JSON`, `localStorage`, `Master`, `Guest` in visible UI).
-3. **Zero Repeated Controls:** Never duplicate status labels or buttons across the screen. Single top-right **Edit Mode (Pencil)** ↔ **Done Editing (Check)** toggle; top-left shows `ApnaParivar | N people` (or selected person).
+3. **Zero Repeated Controls:** Never duplicate status labels or buttons across the screen. Single top-right **Edit Mode (Pencil)** ↔ **Done Editing (Check)** toggle; top-left shows `ApnaParivar | <Family> Family Tree · N people` (or selected person). The people count appears **once** only.
 4. **Smooth, Accessible Motion:** Respect `prefers-reduced-motion`; comfortable mobile tap targets (`>= 44px`); clear keyboard focus rings; `Tab` / `Enter` / `Esc` / `Ctrl+Z` / `Ctrl+Y` support disabled while typing.
 5. **Zero Paid APIs & Zero Secret Leaks:**
    - **Never** add private API keys, service secrets, webhooks, or paid LLM API calls.
@@ -34,10 +34,58 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
   - **Add Family** fades out cleanly (no glide to Settings) and opens the desktop **3-step Starter Tree Wizard** (starting with 2–3 starter generations; users can add unlimited generations afterward).
 - **Dummy Sample Data Only:** `SAMPLE_FAMILY_DATA` includes 24 fictional family members with 24 unique locally bundled generated portraits in `src/assets/images/`.
 - **Exports & Backup:**
-  - Top **Download** button opens `DownloadConfirmModal` (**Download PDF** primary with circular portraits & scannable QR code + **Save as Image (PNG)**).
+  - One top **Download / Print** button (desktop and mobile) always opens the preview (`PrintPreviewModal`) with **A4 / A3**, **Download PDF**, **Save as image** and **Print** inside. No separate Download and Print buttons.
   - Editable JSON backup sits cleanly under **Settings → Save Backup Copy** with inline confirmation.
   - Real private cloud sync uses **Google Sign-In + user-owned Google Sheets** (`ApnaParivar Family Trees` multi-tab workbook, least-privilege `drive.file` + `spreadsheets` scopes).
 - **Discovery & Family Utilities:**
   - Search bar supports **Search-to-Add** (`+ Add “[Name]”` when not found, duplicate close-match warning, `"How connected?"` dropdown, zoom-to-card + Undo).
   - **Family Tools Modal** offers plain-English **Relationship Finder** and **Birthdays & Dates**.
 - **Public Metadata & SEO:** `index.html` and `metadata.json` carry matching title, description, OpenGraph, Twitter Card, and Schema.org `WebApplication` + `FAQPage` JSON-LD. (`metadata.json` retains platform-required `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` declaration, while zero Gemini API calls exist in app code.)
+
+---
+
+## Decisions added 20 Dec 2026 (big-family update — keep these)
+
+**Plain words only**
+- No codes or short forms on screen or in the PDF (no `[3G]`, `4A`, `G3`). Say "3rd Generation", "Son of …".
+- Buttons say what they do in everyday words ("Download / Print", "Names only", "Share with friends").
+
+**One control per job**
+- Never two buttons for one job. Toggles are one button or one clear two-option switch (e.g. `With photos | Names only`).
+- Every button is big enough to click (44 px toolbar height) and works with **one click** — no double-click actions.
+- Floating buttons must never overlap; check every corner on desktop and mobile. Install lives in the top bar before Download / Print (desktop) and in the ☰ menu (mobile).
+- No Select / Hand tools: dragging anywhere (also on a name chip) moves the tree; a plain click selects. Space + drag still works.
+
+**Spreadsheet import (`csvImport.ts`)**
+- Columns: the original 13 (same order) + `No.` + `First Spouse (if married twice)` at the end. Header matching ignores case and spaces.
+- People are linked by name; when two people share a name, links use their **No.**. Import must **never quietly merge** two people with the same name — it warns instead.
+- "Father only" children (mother unknown) always hang under the father, even if he married twice.
+- A first row note starting with `Family origin:` becomes the line under the title; the eldest person's surname names the tree ("Dhyani Family Tree") when the tree has no name yet.
+
+**Big families (60+ people, `BIG_FAMILY_SIZE` in `lineage.ts`)**
+- Start in **Names only** chips (name + tag, no photo circle); the person's own choice is remembered.
+- **Wrapped rows**: brothers/sisters whose whole family is narrow stack into rows under their parents instead of one long line. Families with an open wide branch stay side by side so lines never cross.
+- The **whole tree is always open** (no folding, no "Show more" buttons). "Only This Line" is the way to focus on one family.
+- Left-side generation labels are hidden (wrapped rows don't line up by generation); small families keep them.
+- Small families (under 60) must look exactly as before — check the 24-person sample layout is unchanged after any layout change.
+
+**Selection**
+- When someone is selected, everything outside their line (cards, lines, arrows) is one flat light grey; only the selected line stays in colour.
+
+**Zoom**
+- 5%–300%, follows the mouse/trackpad instantly (no animation while scrolling or pinching); `–` / `+` = 25% steps; Fit places the tree just under the top bar.
+
+**PDF**
+- Landscape. Big families / Names only use the **compact list**: 4 columns on A4, 6 on A3, names 10 pt, details 7.5 pt (never below 7 pt), 2 lines per person. Someone who married in with no details of their own appears on their spouse's line ("Wife: Late Jabbu Devi") instead of a repeated entry.
+- Thin generation-coloured thread in the left margin and a colour dot per person.
+- Footer: date · members · "Made by Pankaj Kukreti" (left), "Chart prepared for" details (right), QR code.
+
+**Chart prepared for**
+- Shown at the bottom right of the chart (editable in Edit Mode), the PDF and the PNG. Saved on the device only (`family_tree_v1_prepared_for`) — never in code or the repository.
+
+**Credits**
+- On screen (desktop) the bottom-left pill says "Love this? Share with friends". The maker credit stays in the PDF, PNG and guide.
+
+**Real customer data**
+- Never commit a customer's family file (names, phones, addresses) to the public repository.
+

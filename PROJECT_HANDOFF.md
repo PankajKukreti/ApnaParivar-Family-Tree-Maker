@@ -38,3 +38,32 @@
 - **No Paid APIs / Zero Billing Risk:** Audited `src/`, `index.html`, `metadata.json`, and `.env.example` — zero imports or calls to `@google/genai`, Gemini, or any paid API.
 - **Public Firebase Web Config Only:** `firebase-applet-config.json` contains only standard client-side public identifiers for free Google Sign-In. After deploying to GitHub Pages/Vercel/Netlify, restrict the browser key by HTTP referrer in Google Cloud Console and add the live domain under Firebase Auth → Authorized domains.
 - **Platform Metadata Note:** `metadata.json` keeps `"majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]` as required by the AI Studio build environment; no server-side Gemini code is used or required when self-hosting.
+
+## Update log — 20 Dec 2026 (big-family version)
+Built while preparing a 249-person, 8-generation customer family (Dhyani). See RULES.md → "Decisions added 20 Dec 2026".
+
+- `src/utils/csvImport.ts` — `No.` and `First Spouse (if married twice)` columns; links by No. for same-name people; second marriages (earlier spouse = `previous` union); new 6-row teaching template; tree title from eldest surname; `Family origin:` note → `treeSubtitle`.
+- `src/utils/lineage.ts` — compact card sizes via `setCompactCards()`; `BIG_FAMILY_SIZE = 60`; wrapped rows (`planChildGroup`, `measureHeight`) for big families; "father only" children drawn under the father; married-in people never drawn as separate trees; generation labels use the top-most card.
+- `src/components/TreeCanvas.tsx` — no folding UI; `With photos | Names only` switch; Figma-style zoom (5–300%, instant while scrolling); drag anywhere / click selects; faded lines in flat light grey when someone is selected; title + editable line under it; "Chart prepared for" card; generation labels only for small families.
+- `src/components/MemberCard.tsx` — compact chip style (no photo, smaller padding/text).
+- `src/App.tsx` — one Download / Print button → preview; Install in top bar; no Select/Hand; family name in top-left pill; search "Search a name…"; share pill; search jumps to the person.
+- `src/components/Modals.tsx` — preview: A4 / A3, Save as image, no codes.
+- `src/utils/pdfExport.ts` — compact 2-line list, A4/A3, generation thread + dots, "Chart prepared for" footer.
+- `src/utils/pngExport.ts` — compact chips + wrapped-row lines + "Chart prepared for".
+- `src/utils/googleSheets.ts` — keeps the line under the title (`treeSubtitle`, 3rd cell of the `__UNIONS__` row).
+- `src/utils/storage.ts` — device-only settings: `family_tree_v1_prepared_for`, `family_tree_v1_names_only`.
+- `src/components/SpreadsheetImportModal.tsx` — `No.` column in the import preview.
+- `src/components/PWAUpdateBanner.tsx` — update notice only (Install moved to the top bar).
+
+Measured on the 249-person family (Names only): whole tree 6,092 × 1,820 px (was 20,550 px wide); PDF 4 pages A4 / 2 pages A3 (was ~18).
+
+### Known gaps
+- The on-screen print preview is a separate layout from the PDF file (3 columns, includes every person); the downloaded PDF is the compact list.
+- Google sign-in needs the Firebase keys as GitHub secrets (`VITE_FIREBASE_*`) and the live domain in Firebase → Authorized domains.
+
+### Next planned feature — private share link
+- Sign in with Google once → "Share link" saves the tree online (Firebase, free tier) → link opens with the tree loaded, read-only, on any device.
+- **Password protected**: the viewer enters a password; it stays valid on that device for 10–15 days, then must be entered again.
+- **Reset by email** for a forgotten password.
+- Only the signed-in owner can edit.
+
