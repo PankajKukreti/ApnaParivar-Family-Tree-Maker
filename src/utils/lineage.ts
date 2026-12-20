@@ -4,19 +4,23 @@ import { FamilyTreeData, Person, Union } from '../types/family';
 // Card sizes switch between normal (with photo) and "Names only" compact cards
 export let CARD_WIDTH = 148;
 export let CARD_HEIGHT = 152;
-export const SPOUSE_GAP = 22;
-export const PREV_SPOUSE_EXTRA_GAP = 22;
-export const SIBLING_GAP = 32;
-export const COUPLE_PAD = 8;
+export let SPOUSE_GAP = 22;
+export let PREV_SPOUSE_EXTRA_GAP = 22;
+export let SIBLING_GAP = 32;
+export let COUPLE_PAD = 8;
 export let GEN_ROW_HEIGHT = 226;
 export let COMPACT_CARDS = false;
 
 /** "Names only" view: smaller cards without photos so big families take less space */
 export function setCompactCards(on: boolean): void {
   COMPACT_CARDS = on;
-  CARD_WIDTH = on ? 112 : 148;
-  CARD_HEIGHT = on ? 74 : 152;
-  GEN_ROW_HEIGHT = on ? 132 : 226;
+  CARD_WIDTH = on ? 100 : 148;
+  CARD_HEIGHT = on ? 56 : 152;
+  GEN_ROW_HEIGHT = on ? 104 : 226;
+  SPOUSE_GAP = on ? 10 : 22;
+  PREV_SPOUSE_EXTRA_GAP = on ? 10 : 22;
+  SIBLING_GAP = on ? 12 : 32;
+  COUPLE_PAD = on ? 4 : 8;
 }
 
 /** Big families (60+ people) open folded: only the top 3 generations are shown, tap + to open a branch */

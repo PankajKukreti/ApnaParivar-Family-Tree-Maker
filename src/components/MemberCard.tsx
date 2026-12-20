@@ -95,7 +95,7 @@ export function MemberCard({
               : theme.cardBorder,
           borderStyle: isPreviousSpouse && !isSelected && !isHighlighted ? 'dashed' : 'solid',
         }}
-        className={`w-full h-full rounded-[20px] px-2.5 py-2.5 flex flex-col items-center justify-center text-center overflow-hidden border-[1.5px] smooth-500 ${
+        className={`w-full h-full ${COMPACT_CARDS ? 'rounded-xl px-1.5 py-1' : 'rounded-[20px] px-2.5 py-2.5'} flex flex-col items-center justify-center text-center overflow-hidden border-[1.5px] smooth-500 ${
           isHandTool ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         } ${
           isSelected
@@ -111,7 +111,7 @@ export function MemberCard({
           </div>
         )}
 
-        <span className="text-[12px] leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5">
+        <span className={`${COMPACT_CARDS ? 'text-[10.5px]' : 'text-[12px]'} leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5`}>
           {person.isLate && (
             <span
               className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
@@ -131,7 +131,7 @@ export function MemberCard({
         {/* Calm muted light-grey capsule (only Selected keeps a gentle sage highlight) */}
         {roleLabel && (
           <span
-            className={`mt-1.5 px-2.5 py-0.5 rounded-full text-[9.5px] font-medium tracking-tight leading-tight max-w-full truncate border ${
+            className={`${COMPACT_CARDS ? 'mt-0.5 px-1.5 text-[8.5px]' : 'mt-1.5 px-2.5 text-[9.5px]'} py-0.5 rounded-full font-medium tracking-tight leading-tight max-w-full truncate border ${
               isSelected
                 ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
                 : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'

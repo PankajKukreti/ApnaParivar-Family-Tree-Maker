@@ -39,6 +39,9 @@ interface TreeCanvasProps {
   focusRequestId: { personId: string | null; nonce: number } | null;
   namesOnly?: boolean;
   onToggleNamesOnly?: () => void;
+  onRenameSubtitle?: (text: string) => void;
+  onOpenAllBranches?: () => void;
+  onFoldBackBranches?: () => void;
 }
 
 const MIN_ZOOM = 0.35;
@@ -65,6 +68,9 @@ export function TreeCanvas({
   focusRequestId,
   namesOnly,
   onToggleNamesOnly,
+  onRenameSubtitle,
+  onOpenAllBranches,
+  onFoldBackBranches,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -399,10 +405,10 @@ export function TreeCanvas({
         <div
           style={{
             left: `${layout.rootCenterX - 240}px`,
-            top: `${Math.max(24, layout.rootTopY - 76)}px`,
+            top: `${Math.max(24, layout.rootTopY - (data.treeSubtitle || isEditMode ? 104 : 76))}px`,
             width: '480px',
           }}
-          className="absolute z-10 flex justify-center"
+          className="absolute z-10 flex flex-col items-center"
           onClick={(e) => e.stopPropagation()}
         >
           {editingTitle && isEditMode ? (
@@ -454,6 +460,24 @@ export function TreeCanvas({
               </span>
             </button>
           )}
+          {/* Optional line under the title (e.g. family origin) — editable in Edit Mode */}
+          {isEditMode && onRenameSubtitle ? (
+            <input
+              type="text"
+              defaultValue={data.treeSubtitle || ''}
+              key={data.treeSubtitle || ''}
+              maxLength={120}
+              placeholder="Add a line under the title (optional)"
+              aria-label="Line under the title"
+              onBlur={(e) => onRenameSubtitle(e.target.value.trim())}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="mt-1.5 w-[440px] text-center text-[12px] text-[#57534E] bg-white/80 border border-dashed border-[#14532D]/40 rounded-lg px-2 py-1 focus:outline-none focus:border-[#14532D]"
+            />
+          ) : data.treeSubtitle ? (
+            <p className="mt-1.5 text-center text-[12px] font-medium text-[#57534E]">{data.treeSubtitle}</p>
+          ) : null}
         </div>
 
         {/* Dynamic Relative Row Labels on left margin (padded comfortably so never clipped) */}
@@ -622,32 +646,48 @@ export function TreeCanvas({
                 title={isCollapsed ? 'Show children' : 'Hide children'}
                 aria-label={isCollapsed ? 'Show children' : 'Hide children'}
                 style={{
-                  left: `${b.midX - 11}px`,
-                  top: `${b.anchorBottomY - 11}px`,
+                  left: `${b.midX - 16}px`,
+                  top: `${b.anchorBottomY - 16}px`,
                 }}
-                className="absolute z-20 w-[22px] h-[22px] rounded-full bg-white border border-[#A8A29E] text-[#44403C] hover:border-[#14532D] hover:text-[#14532D] flex items-center justify-center shadow-xs cursor-pointer smooth-500"
+                className="absolute z-20 w-[32px] h-[32px] rounded-full bg-white border border-[#A8A29E] text-[#44403C] hover:border-[#14532D] hover:text-[#14532D] flex items-center justify-center shadow-xs cursor-pointer smooth-500"
               >
                 {isCollapsed ? (
-                  <ChevronRight className="w-3 h-3" />
+                  <ChevronRight className="w-4 h-4" />
                 ) : (
-                  <ChevronDown className="w-3 h-3" />
+                  <ChevronDown className="w-4 h-4" />
                 )}
               </button>
             );
           })}
 
-        {/* Quiet hidden-children count when collapsed */}
+        {/* Folded branch: big one-click "Show N more" button as wide as the couple */}
         {layout.bridges
           .filter((b) => b.hasChildren && b.isCollapsed && b.hiddenDescendantCount > 0)
-          .map((b) => (
-            <div
-              key={`count_${b.unionId}`}
-              style={{ left: `${b.midX - 40}px`, top: `${b.anchorBottomY + 14}px`, width: '80px' }}
-              className="absolute z-10 text-center text-[10px] font-semibold text-[#57534E] pointer-events-none"
-            >
-              +{b.hiddenDescendantCount} hidden
-            </div>
-          ))}
+          .map((b) => {
+            const w = b.x2 > b.x1 ? b.x2 - b.x1 + CARD_WIDTH * 2 : CARD_WIDTH;
+            const top = b.anchorBottomY + 26;
+            return (
+              <React.Fragment key={`more_${b.unionId}`}>
+                <div
+                  aria-hidden="true"
+                  style={{ left: `${b.midX - 1}px`, top: `${b.anchorBottomY + 16}px`, height: '10px' }}
+                  className="absolute z-10 w-[2px] bg-[#A8A29E] pointer-events-none"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleCollapse(b.unionId);
+                  }}
+                  style={{ left: `${b.midX - w / 2}px`, top: `${top}px`, width: `${w}px` }}
+                  className="absolute z-20 h-10 rounded-xl bg-white border-2 border-[#14532D]/60 text-[#14532D] text-[13px] font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:bg-[#F2F8F4] hover:border-[#14532D] cursor-pointer smooth-500"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                  Show {b.hiddenDescendantCount} more
+                </button>
+              </React.Fragment>
+            );
+          })}
 
         {/* Member Cards */}
         {Object.values(layout.positions).map((pos) => {
@@ -726,6 +766,26 @@ export function TreeCanvas({
         className="fixed bottom-4 right-4 z-30 flex items-center gap-2 no-print"
         onClick={(e) => e.stopPropagation()}
       >
+        {onOpenAllBranches && (
+          <button
+            type="button"
+            onClick={onOpenAllBranches}
+            title="Open every branch of the tree"
+            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+          >
+            Open whole tree
+          </button>
+        )}
+        {onFoldBackBranches && (
+          <button
+            type="button"
+            onClick={onFoldBackBranches}
+            title="Close branches back to the top 3 generations"
+            className="floating-pill h-11 px-4 rounded-full text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+          >
+            Fold back
+          </button>
+        )}
         {onToggleNamesOnly && (
           <button
             type="button"

@@ -479,8 +479,20 @@ export function buildTreeFromSpreadsheetRows(
     });
   });
 
+  // Title from the eldest person's surname when the tree has no name yet (e.g. "Dhyani Family Tree");
+  // first row's note starting with "Family origin:" becomes the line under the title
+  let finalTitle = treeTitle || 'Family Tree';
+  const firstRow = active[0];
+  if (/^\s*family tree\s*$/i.test(finalTitle) && firstRow) {
+    const parts = firstRow.name.trim().split(/\s+/);
+    if (parts.length >= 2) finalTitle = `${parts[parts.length - 1]} Family Tree`;
+  }
+  const originMatch = firstRow?.notes.match(/family origin:\s*(.+)$/i);
+  const treeSubtitle = originMatch ? originMatch[1].trim().slice(0, 120) : undefined;
+
   return {
-    treeTitle: treeTitle || 'Family Tree',
+    treeTitle: finalTitle,
+    ...(treeSubtitle ? { treeSubtitle } : {}),
     version: 1,
     updatedAt: new Date().toISOString(),
     people,

@@ -50,6 +50,7 @@ import {
   normalizeSearchName,
   setCompactCards,
   getStartFoldedUnionIds,
+  BIG_FAMILY_SIZE,
 } from './utils/lineage';
 import {
   SavedFormDraft,
@@ -75,6 +76,8 @@ import {
   trackEncouragementVisit,
   loadNamesOnly,
   saveNamesOnly,
+  loadFoldedBranches,
+  saveFoldedBranches,
   loadPreparedFor,
   savePreparedFor,
 } from './utils/storage';
@@ -142,12 +145,19 @@ export default function App() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [directLineOnly, setDirectLineOnly] = useState(false);
-  // Big families (60+ people) open folded to the top 3 generations
-  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() =>
-    getStartFoldedUnionIds(data)
-  );
-  // "Names only" compact cards (remembered on this device)
-  const [namesOnly, setNamesOnly] = useState<boolean>(() => loadNamesOnly());
+  // Folded branches: reopen the way they were left; otherwise big families (60+) start at the top 3 generations
+  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => {
+    const saved = loadFoldedBranches();
+    if (saved) return new Set(saved.filter((id) => Boolean(data.unions[id])));
+    return getStartFoldedUnionIds(data);
+  });
+  useEffect(() => {
+    saveFoldedBranches(Array.from(collapsedUnionIds));
+  }, [collapsedUnionIds]);
+  const isBigFamily = Object.keys(data.people).length >= BIG_FAMILY_SIZE;
+  // "Names only" compact chips: big families start with it on; the person's own choice is remembered
+  const [namesOnlyChoice, setNamesOnlyChoice] = useState<boolean | null>(() => loadNamesOnly());
+  const namesOnly = namesOnlyChoice ?? isBigFamily;
   setCompactCards(namesOnly);
   const [preparedFor, setPreparedFor] = useState<string>(() => loadPreparedFor());
   const [tool, setTool] = useState<CanvasTool>('select');
@@ -431,6 +441,26 @@ export default function App() {
     setSearchOpen(false);
     setSearchQuery('');
     setShowGuide(false);
+    // Open only the folded branches on this person's line so they become visible
+    setCollapsedUnionIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set(prev);
+      let cur: FamilyTreeData['people'][string] | undefined = data.people[personId];
+      // Married into the family: follow their spouse's line instead
+      if (cur && !cur.parentUnionId) {
+        const spouseUnion = Object.values(data.unions).find((u) => u.partnerIds.includes(personId));
+        const spouseId = spouseUnion?.partnerIds.find((pid) => pid !== personId);
+        if (spouseId && data.people[spouseId]) cur = data.people[spouseId];
+      }
+      let guard = 0;
+      while (cur && cur.parentUnionId && guard++ < 60) {
+        next.delete(cur.parentUnionId);
+        const parentId: string | undefined = data.unions[cur.parentUnionId]?.partnerIds.find((pid) => data.people[pid]?.parentUnionId)
+          || data.unions[cur.parentUnionId]?.partnerIds[0];
+        cur = parentId ? data.people[parentId] : undefined;
+      }
+      return next;
+    });
     focusPerson(personId);
   };
 
@@ -1204,11 +1234,18 @@ export default function App() {
               onOpenGuide={() => setShowGuide(true)}
               namesOnly={namesOnly}
               onToggleNamesOnly={() => {
-                setNamesOnly((v) => {
-                  saveNamesOnly(!v);
-                  return !v;
+                saveNamesOnly(!namesOnly);
+                setNamesOnlyChoice(!namesOnly);
+              }}
+              onRenameSubtitle={(text) => {
+                const clean = sanitizeText(text, 120);
+                if (clean === (dataRef.current.treeSubtitle || '')) return;
+                commitChange((draft) => {
+                  draft.treeSubtitle = clean || undefined;
                 });
               }}
+              onOpenAllBranches={isBigFamily ? () => setCollapsedUnionIds(new Set()) : undefined}
+              onFoldBackBranches={isBigFamily ? () => setCollapsedUnionIds(getStartFoldedUnionIds(data)) : undefined}
               onOffCenterChange={setIsViewOffCenter}
               recenterNonce={recenterNonce}
               focusRequestId={focusRequest}

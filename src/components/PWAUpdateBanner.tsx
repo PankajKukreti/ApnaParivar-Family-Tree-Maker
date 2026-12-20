@@ -77,7 +77,7 @@ export function PWAUpdateBanner({ onInstallAvailabilityChange }: PWAUpdateBanner
   if (waitingWorker && dismissedUpdate && !installEvent) return null;
 
   return (
-    <div className="fixed bottom-20 left-4 right-4 md:left-auto md:bottom-4 md:right-4 z-40 flex flex-col items-center md:items-end gap-2 md:max-w-xs no-print smooth-500 pointer-events-none">
+    <div className="fixed bottom-20 left-4 right-4 md:left-auto md:bottom-20 md:right-4 z-40 flex flex-col items-center md:items-end gap-2 md:max-w-xs no-print smooth-500 pointer-events-none">
       {waitingWorker && !dismissedUpdate && (
         <div className="pointer-events-auto bg-[#1C1917] text-[#FBF9F5] rounded-xl px-4 py-3 shadow-lg flex items-center justify-between gap-3 w-full max-w-sm">
           <span className="text-xs leading-snug">Update ready — tap when you finish saving.</span>

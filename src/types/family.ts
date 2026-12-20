@@ -69,6 +69,8 @@ export interface Union {
 
 export interface FamilyTreeData {
   treeTitle: string;
+  /** Optional short line under the title, e.g. family origin */
+  treeSubtitle?: string;
   version: number;
   updatedAt: string;
   people: Record<string, Person>;
