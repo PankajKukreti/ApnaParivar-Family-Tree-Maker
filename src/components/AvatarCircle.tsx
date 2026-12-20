@@ -37,6 +37,8 @@ export function AvatarCircle({ person, size = 'md' }: AvatarCircleProps) {
       <img
         src={resolvedSrc}
         alt={person.name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={`${SIZE_CLASSES[size]} ${ringClass} rounded-full object-cover object-top shrink-0 bg-[#F2F0EC] ${

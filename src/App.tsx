@@ -13,6 +13,7 @@ import {
   Hand,
   HelpCircle,
   Inbox,
+  Menu,
   MousePointer2,
   Pencil,
   Plus,
@@ -104,6 +105,7 @@ import { downloadFamilyTreePng } from './utils/pngExport';
 import { QuickStartModal } from './components/QuickStartModal';
 import { MobileTreeView } from './components/MobileTreeView';
 import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
+import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
@@ -167,6 +169,8 @@ export default function App() {
   const [googleToken, setGoogleToken] = useState<string | null>(null);
   const [confirmBackupInMenu, setConfirmBackupInMenu] = useState(false);
   const [confirmBlankInMenu, setConfirmBlankInMenu] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [installAppFn, setInstallAppFn] = useState<(() => void) | null>(null);
   const [showQuickStart, setShowQuickStart] = useState(() => {
     try {
       return !localStorage.getItem('family_tree_v1_quickstart_seen');
@@ -193,6 +197,16 @@ export default function App() {
 
   const isEditMode = roleMode === 'master';
   const peopleCount = Object.keys(data.people).length;
+  const showDemoBanner = useMemo(
+    () =>
+      !googleUser &&
+      Boolean(
+        data.people['p_harish'] &&
+          data.people['p_kamla'] &&
+          data.treeTitle === SAMPLE_FAMILY_DATA.treeTitle
+      ),
+    [googleUser, data]
+  );
 
   const showNotice = useCallback((msg: string) => {
     setSaveNotice(msg);
@@ -1146,12 +1160,34 @@ export default function App() {
             )}
           </div>
 
+          {/* Razor-thin soft-yellow Demo Data strip on Desktop + Mobile when viewing sample data signed out */}
+          {showDemoBanner && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  setMobileMenuOpen(true);
+                } else {
+                  setActiveModal({ type: 'googleSheets' });
+                }
+              }}
+              className="no-print fixed top-0 left-0 right-0 z-40 h-6 bg-[#FEF3C7] border-b border-[#FDE68A] text-[#92400E] text-[10.5px] font-medium flex items-center justify-center px-3 truncate cursor-pointer"
+              title="Tap to sign in or replace with your own family tree"
+            >
+              <span className="md:hidden truncate">Demo data · Tap ☰ to sign in or start yours</span>
+              <span className="hidden md:inline truncate">
+                Viewing demo family data · Click Edit Mode or Connect Google Sheets to add your own
+              </span>
+            </button>
+          )}
+
           {/* Purpose-Built Mobile Vertical Family Thread Layout (< 768px) */}
           <MobileTreeView
             data={data}
             generations={generations}
             selection={selection}
             isEditMode={isEditMode}
+            showDemoBanner={showDemoBanner}
             onSelectPerson={(id) => focusPerson(id)}
             onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
             onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
@@ -1161,8 +1197,187 @@ export default function App() {
             onOpenSpreadsheet={() => setActiveModal({ type: 'spreadsheetImport' })}
           />
 
-          {/* Top Bar: Unified 44px Height Symmetry — Left Wordmark | Center Search | Right Actions */}
-          <header className="no-print fixed top-3.5 left-4 right-4 z-30 flex flex-wrap md:flex-nowrap items-start justify-between gap-2.5 pointer-events-none select-none">
+          {/* Clean Single-Row Mobile Top Bar (< 768px): Left ☰ Menu + Search (zero clutter or overlap!) */}
+          <div
+            className={`no-print md:hidden fixed left-3 right-3 z-30 flex items-center gap-2 select-none ${
+              showDemoBanner ? 'top-8' : 'top-2.5'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              className="floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] shrink-0 cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="relative flex-1 min-w-0">
+              <div className="floating-pill rounded-full flex items-center px-3.5 h-11">
+                <Search className="w-4 h-4 text-[#66635E] shrink-0 mr-2" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (searchResults.length > 0) {
+                        handleSelectSearch(searchResults[0].id);
+                      } else if (searchQuery.trim().length > 0) {
+                        const typed = searchQuery.trim();
+                        setSearchOpen(false);
+                        ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
+                      }
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  placeholder="Search name, nickname..."
+                  aria-label="Search family members"
+                  className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
+                />
+              </div>
+
+              {searchOpen && searchQuery.trim().length > 0 && (
+                <div className="floating-pill absolute left-0 right-0 top-[50px] rounded-2xl overflow-hidden shadow-xl z-40">
+                  {searchResults.length === 0 ? (
+                    <div className="p-3.5 space-y-2.5 text-center">
+                      <p className="text-xs text-[#66635E]">
+                        No one named <strong className="text-[#1C1917]">“{searchQuery.trim()}”</strong> found.
+                      </p>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          const typed = searchQuery.trim();
+                          setSearchOpen(false);
+                          ensureEditModeThen(() => setActiveModal({ type: 'quickAddSearch', initialName: typed }));
+                        }}
+                        className="w-full min-h-[40px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        Add “{searchQuery.trim()}” to the tree
+                      </button>
+                    </div>
+                  ) : (
+                    <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-72 overflow-y-auto p-1.5">
+                      {searchResults.map((p) => (
+                        <li key={p.id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSelectSearch(p.id)}
+                            className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <AvatarCircle person={p} size="xs" />
+                            <span className="min-w-0 flex-1">
+                              <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
+                                {p.isLate && (
+                                  <span
+                                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span className="truncate">{formatFullName(p)}</span>
+                              </span>
+                              {(p.nickname || p.hometown) && (
+                                <span className="block text-[11px] text-[#78746E] truncate">
+                                  {p.nickname ? `“${p.nickname}”` : ''}
+                                  {p.nickname && p.hometown ? ' · ' : ''}
+                                  {p.hometown || ''}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Mobile Floating Bottom Bar (< 768px): Balanced Download/Print (left) + Edit Mode (right) */}
+          <div className="no-print md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 select-none">
+            {removedToast && (
+              <div className="floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 shadow-md whitespace-nowrap">
+                <span>Removed {removedToast}</span>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  Undo
+                </button>
+              </div>
+            )}
+
+            {saveNotice && !removedToast && (
+              <div className="floating-pill rounded-full px-3.5 py-1.5 text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{saveNotice}</span>
+              </div>
+            )}
+
+            <div className="floating-pill rounded-full h-12 px-2 flex items-center gap-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => setActiveModal({ type: 'downloadConfirm' })}
+                className="h-9 px-3.5 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#44403C]" />
+                <span>Print / PDF</span>
+              </button>
+
+              <span className="h-5 w-px bg-[#E5E5E0]" aria-hidden="true" />
+
+              {peopleCount === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
+                  className="h-9 px-4 rounded-full bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add First</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchModeSmoothly(isEditMode ? 'guest' : 'master')}
+                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500 ${
+                    isEditMode
+                      ? 'bg-[#1C1917] text-white'
+                      : 'bg-[#14532D] text-white'
+                  }`}
+                >
+                  {isEditMode ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Done</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit Mode</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Desktop Top Bar (unchanged design, hidden on mobile!) */}
+          <header
+            className={`no-print hidden md:flex fixed left-4 right-4 z-30 flex-nowrap items-start justify-between gap-2.5 pointer-events-none select-none ${
+              showDemoBanner ? 'top-9' : 'top-3.5'
+            }`}
+          >
             {/* Top-Left Pill (exact 44px height) */}
             <div className="flex flex-col items-start gap-2 pointer-events-auto min-w-0">
               <div
@@ -1879,9 +2094,9 @@ export default function App() {
             </button>
           </div>
 
-          {/* Gentle first-time whisper hint (disappears forever after first tap) */}
+          {/* Gentle first-time whisper hint (disappears forever after first tap — desktop only) */}
           {showTapHint && !selectedId && (
-            <div className="no-print fixed bottom-[68px] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+            <div className="no-print hidden md:block fixed bottom-[68px] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
               <div className="px-3.5 py-1.5 rounded-full bg-[#1C1917]/82 text-white text-[11px] font-medium shadow-sm whitespace-nowrap backdrop-blur-[4px]">
                 Tap any person to see their family line
               </div>
@@ -1894,6 +2109,7 @@ export default function App() {
             personId={selectedId}
             roleMode={roleMode}
             selection={selection}
+            showDemoBanner={showDemoBanner}
             onClose={() => focusPerson(null)}
             onJumpToPerson={(id) => focusPerson(id)}
             onDownloadPersonTree={(id) => {
@@ -2101,8 +2317,58 @@ export default function App() {
         scope={printScope}
       />
 
+      {/* Slide-out Left Menu Drawer for Mobile (< 768px) */}
+      <MobileMenuDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        isEditMode={isEditMode}
+        openSuggestionsCount={openSuggestionsCount}
+        googleUser={googleUser}
+        canInstallApp={Boolean(installAppFn)}
+        onInstallApp={() => installAppFn?.()}
+        onGoogleSignIn={async () => {
+          const res = await signInWithGoogle();
+          setGoogleUser(res.user);
+          setGoogleToken(res.accessToken);
+          showNotice('Signed in with Google');
+        }}
+        onGoogleSignOut={async () => {
+          await signOutGoogle();
+          setGoogleUser(null);
+          setGoogleToken(null);
+          showNotice('Signed out of Google');
+        }}
+        onOpenGoogleSheets={() => setActiveModal({ type: 'googleSheets' })}
+        onOpenDownload={() => setActiveModal({ type: 'downloadConfirm' })}
+        onOpenPrint={() => openPrintPreview(selectedId ? 'direct' : 'full')}
+        onOpenSpreadsheetImport={() => setActiveModal({ type: 'spreadsheetImport' })}
+        onSaveBackupCopy={handleMakeOwnCopy}
+        onOpenRelationshipFinder={() => setActiveModal({ type: 'familyTools', tab: 'relationship' })}
+        onOpenDates={() => setActiveModal({ type: 'familyTools', tab: 'dates' })}
+        onOpenRestoreBackup={() => uploadInputRef.current?.click()}
+        onOpenSuggestions={() => setActiveModal({ type: 'suggestions' })}
+        onOpenQuickStart={() => setShowQuickStart(true)}
+        onOpenGuide={() => setShowGuide(true)}
+        onShareApp={() => void handleShareApp()}
+        onStartBlankTree={() => {
+          setPast((h) => [...h.slice(-24), data]);
+          setFuture([]);
+          setData({
+            treeTitle: 'Family Tree',
+            version: 1,
+            updatedAt: new Date().toISOString(),
+            people: {},
+            unions: {},
+          });
+          setCollapsedUnionIds(new Set());
+          focusPerson(null);
+          showNotice('Blank tree ready — Undo anytime');
+        }}
+        onResetSample={handleResetSample}
+      />
+
       {/* Safe Non-Intrusive PWA Update Banner */}
-      <PWAUpdateBanner />
+      <PWAUpdateBanner onInstallAvailabilityChange={(fn) => setInstallAppFn(() => fn)} />
 
       {/* One-time Quick Start Guide with smooth glide-to-Settings animation */}
       {showQuickStart && (

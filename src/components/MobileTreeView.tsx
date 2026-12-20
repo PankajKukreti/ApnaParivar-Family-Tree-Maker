@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Baby,
+  ChevronDown,
+  ChevronRight,
   Heart,
   MapPin,
   Plus,
@@ -24,6 +26,7 @@ interface MobileTreeViewProps {
   generations: Record<string, number>;
   selection: SelectionContext;
   isEditMode: boolean;
+  showDemoBanner?: boolean;
   onSelectPerson: (personId: string) => void;
   onQuickAddParents: (personId: string) => void;
   onQuickAddSpouse: (personId: string) => void;
@@ -33,16 +36,24 @@ interface MobileTreeViewProps {
   onOpenSpreadsheet: () => void;
 }
 
+const THREAD_LINE_COLORS = [
+  { border: '#93C5FD', dot: '#3B82F6', label: '2nd Gen branch' }, // Blue (children of Gen 1)
+  { border: '#6EE7B7', dot: '#10B981', label: '3rd Gen branch' }, // Emerald (Gen 3)
+  { border: '#FDBA74', dot: '#F97316', label: '4th Gen branch' }, // Warm Amber (Gen 4)
+  { border: '#C4B5FD', dot: '#8B5CF6', label: '5th+ Gen branch' }, // Soft Lavender (Gen 5+)
+];
+
 /**
  * Purpose-built mobile vertical thread layout (< 768px):
- * Combines Instagram-style horizontal generation filter chips with Twitter/Threads-style
- * indented vertical family lines so phones NEVER require awkward sideways zoom & pan.
+ * Clean single top bar clearance, sticky generation chips, color-coded generation
+ * connector lines, capped indents so deep cards stay wide, and foldable branches.
  */
 export function MobileTreeView({
   data,
   generations,
   selection,
   isEditMode,
+  showDemoBanner = false,
   onSelectPerson,
   onQuickAddParents,
   onQuickAddSpouse,
@@ -52,6 +63,7 @@ export function MobileTreeView({
   onOpenSpreadsheet,
 }: MobileTreeViewProps) {
   const [activeGenFilter, setActiveGenFilter] = useState<number | 'all' | 'line'>('all');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
   const peopleList = useMemo(() => Object.values(data.people), [data.people]);
 
@@ -63,13 +75,24 @@ export function MobileTreeView({
     return Array.from(set).sort((a, b) => a - b);
   }, [peopleList, generations]);
 
+  const toggleBranch = (personId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(personId)) {
+        next.delete(personId);
+      } else {
+        next.add(personId);
+      }
+      return next;
+    });
+  };
+
   // Build ordered vertical thread branches starting from root ancestors (or filtered generation)
   const groupedRoots = useMemo(() => {
     const roots = peopleList
       .filter((p) => getParentIds(data, p.id).length === 0)
       .sort((a, b) => (generations[a.id] ?? 1) - (generations[b.id] ?? 1) || a.birthOrder - b.birthOrder);
 
-    // Avoid listing a spouse as a separate root if their partner already represents the couple
     const seen = new Set<string>();
     const uniqueRoots: Person[] = [];
     for (const r of roots) {
@@ -95,17 +118,38 @@ export function MobileTreeView({
       .sort((a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name));
   }, [activeGenFilter, peopleList, generations, selection.highlightedPersonIds]);
 
-  const renderPersonCard = (person: Person, opts?: { compact?: boolean; spouseIds?: string[] }) => {
+  const renderPersonCard = (
+    person: Person,
+    opts?: {
+      compact?: boolean;
+      spouseIds?: string[];
+      hasChildren?: boolean;
+      childCount?: number;
+      isCollapsed?: boolean;
+      onToggleCollapse?: () => void;
+    }
+  ) => {
     const isSelected = selection.selectedId === person.id;
     const isHighlighted = selection.highlightedPersonIds.has(person.id);
     const hasSelection = Boolean(selection.selectedId);
     const dimmed = hasSelection && !isHighlighted && activeGenFilter === 'all';
     const lifespan = getLifespanText(person);
-    const kidsCount = getChildrenIdsForPerson(data, person.id).length;
+    const kidsCount = opts?.childCount ?? getChildrenIdsForPerson(data, person.id).length;
     const gen = generations[person.id] ?? 1;
     const spouses = (opts?.spouseIds || [])
       .map((id) => data.people[id])
       .filter(Boolean);
+
+    const genBadgeColor =
+      gen === 1
+        ? { bg: '#FEF3C7', text: '#92400E' }
+        : gen === 2
+          ? { bg: '#DBEAFE', text: '#1E40AF' }
+          : gen === 3
+            ? { bg: '#D1FAE5', text: '#065F46' }
+            : gen === 4
+              ? { bg: '#FFEDD5', text: '#9A3412' }
+              : { bg: '#EDE9FE', text: '#5B21B6' };
 
     return (
       <div
@@ -117,50 +161,74 @@ export function MobileTreeView({
               : 'border-[#E5E5E0] shadow-2xs'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => onSelectPerson(person.id)}
-          className="w-full p-3 flex items-center gap-3 text-left cursor-pointer"
-        >
-          <div className="relative shrink-0">
-            <AvatarCircle person={person} size={opts?.compact ? 'sm' : 'md'} />
-            {person.isLate && (
-              <span
-                className="w-2.5 h-2.5 rounded-full bg-[#B95A5A] border-2 border-white absolute -top-0.5 -right-0.5"
-                title="Late"
-                aria-hidden="true"
-              />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <p className="text-[14.5px] font-semibold text-[#1C1917] leading-snug">
-              {formatFullName(person)}
-              {person.nickname && (
-                <span className="font-normal text-[12px] text-[#78746E] ml-1.5">
-                  ({person.nickname})
-                </span>
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11.5px] text-[#66635E]">
-              <span>{ordinal(gen)} Gen</span>
-              {lifespan && <span>{lifespan}</span>}
-              {person.hometown && (
-                <span className="inline-flex items-center gap-0.5">
-                  <MapPin className="w-3 h-3 text-[#8C8276]" />
-                  {person.hometown}
-                </span>
-              )}
-              {kidsCount > 0 && (
-                <span>
-                  {kidsCount} {kidsCount === 1 ? 'child' : 'children'}
-                </span>
+        <div className="flex items-stretch">
+          <button
+            type="button"
+            onClick={() => onSelectPerson(person.id)}
+            className="flex-1 min-w-0 p-3 flex items-center gap-2.5 text-left cursor-pointer"
+          >
+            <div className="relative shrink-0">
+              <AvatarCircle person={person} size={opts?.compact ? 'sm' : 'md'} />
+              {person.isLate && (
+                <span
+                  className="w-2.5 h-2.5 rounded-full bg-[#B95A5A] border-2 border-white absolute -top-0.5 -right-0.5"
+                  title="Late"
+                  aria-hidden="true"
+                />
               )}
             </div>
-          </div>
-        </button>
 
-        {/* Partner strip inside the same calm thread card (like quoted card inside Threads!) */}
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold text-[#1C1917] leading-snug break-words">
+                {formatFullName(person)}
+                {person.nickname && (
+                  <span className="font-normal text-[11.5px] text-[#78746E] ml-1.5">
+                    ({person.nickname})
+                  </span>
+                )}
+              </p>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px] text-[#66635E]">
+                <span
+                  className="px-1.5 py-0.5 rounded-md font-semibold text-[10px]"
+                  style={{ backgroundColor: genBadgeColor.bg, color: genBadgeColor.text }}
+                >
+                  {ordinal(gen)} Gen
+                </span>
+                {lifespan && <span>{lifespan}</span>}
+                {person.hometown && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <MapPin className="w-2.5 h-2.5 text-[#8C8276]" />
+                    {person.hometown}
+                  </span>
+                )}
+                {kidsCount > 0 && (
+                  <span>
+                    {kidsCount} {kidsCount === 1 ? 'child' : 'children'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </button>
+
+          {/* Subtle fold/expand branch button for parents with children */}
+          {opts?.hasChildren && opts.onToggleCollapse && (
+            <button
+              type="button"
+              onClick={opts.onToggleCollapse}
+              aria-label={opts.isCollapsed ? 'Expand branch' : 'Collapse branch'}
+              aria-expanded={!opts.isCollapsed}
+              className="w-10 shrink-0 flex items-center justify-center text-[#78746E] hover:bg-[#F7F7F4] border-l border-[#F2F0EA] cursor-pointer"
+            >
+              {opts.isCollapsed ? (
+                <ChevronRight className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Partner strip inside the same calm thread card */}
         {spouses.length > 0 && (
           <div className="px-3 pb-2.5 space-y-1.5">
             {spouses.map((sp) => (
@@ -168,14 +236,14 @@ export function MobileTreeView({
                 key={sp.id}
                 type="button"
                 onClick={() => onSelectPerson(sp.id)}
-                className="w-full px-2.5 py-2 rounded-xl bg-[#F7F7F4] border border-[#EAE8E1] flex items-center gap-2.5 text-left cursor-pointer"
+                className="w-full px-2.5 py-2 rounded-xl bg-[#F7F7F4] border border-[#EAE8E1] flex items-center gap-2 text-left cursor-pointer"
               >
                 <Heart className="w-3.5 h-3.5 text-[#8C8276] shrink-0" />
                 <AvatarCircle person={sp} size="xs" />
-                <span className="min-w-0 flex-1 text-[13px] font-medium text-[#1C1917] truncate">
+                <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[#1C1917] truncate">
                   {formatFullName(sp)}
                   {sp.nickname && (
-                    <span className="font-normal text-[11.5px] text-[#78746E] ml-1">
+                    <span className="font-normal text-[11px] text-[#78746E] ml-1">
                       ({sp.nickname})
                     </span>
                   )}
@@ -224,7 +292,7 @@ export function MobileTreeView({
   };
 
   const renderBranchThread = (person: Person, depth = 0, visited = new Set<string>()): React.ReactNode => {
-    if (visited.has(person.id) || depth > 6) return null;
+    if (visited.has(person.id) || depth > 8) return null;
     const nextVisited = new Set(visited);
     nextVisited.add(person.id);
 
@@ -239,12 +307,35 @@ export function MobileTreeView({
       .map((cid) => data.people[cid])
       .filter((c): c is Person => Boolean(c) && !nextVisited.has(c.id));
 
+    const isCollapsed = collapsedIds.has(person.id);
+    const lineTheme = THREAD_LINE_COLORS[Math.min(depth, THREAD_LINE_COLORS.length - 1)];
+
+    // Cap horizontal indent on deeper generations so cards stay wide & readable on narrow phones!
+    const indentClass =
+      depth === 0 ? 'ml-3 pl-3' : depth === 1 ? 'ml-2 pl-2.5' : 'ml-1.5 pl-2';
+
     return (
       <div key={person.id} className="relative">
-        {renderPersonCard(person, { compact: depth >= 2, spouseIds })}
+        {renderPersonCard(person, {
+          compact: depth >= 2,
+          spouseIds,
+          hasChildren: children.length > 0,
+          childCount: children.length,
+          isCollapsed,
+          onToggleCollapse: () => toggleBranch(person.id),
+        })}
 
-        {children.length > 0 && (
-          <div className="mt-2.5 ml-4 pl-3.5 border-l-2 border-[#D8E2DC] space-y-2.5">
+        {children.length > 0 && !isCollapsed && (
+          <div
+            className={`mt-2.5 ${indentClass} border-l-[2.5px] rounded-bl-md space-y-2.5 relative`}
+            style={{ borderColor: lineTheme.border }}
+          >
+            {/* Subtle matching colored dot at the top of this generation branch */}
+            <span
+              className="w-2 h-2 rounded-full absolute -left-[5.25px] -top-0.5 ring-2 ring-[#F7F7F5]"
+              style={{ backgroundColor: lineTheme.dot }}
+              aria-hidden="true"
+            />
             {children.map((child) => renderBranchThread(child, depth + 1, nextVisited))}
           </div>
         )}
@@ -252,9 +343,13 @@ export function MobileTreeView({
     );
   };
 
+  const stickyTopClass = showDemoBanner ? 'top-[86px]' : 'top-[62px]';
+  const feedTopPadClass = showDemoBanner ? 'pt-[92px]' : 'pt-[68px]';
+  const feedBgClass = isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]';
+
   if (peopleList.length === 0) {
     return (
-      <div className="md:hidden fixed inset-0 pt-24 pb-24 px-5 overflow-y-auto bg-[#F7F7F5] flex items-center justify-center">
+      <div className={`md:hidden fixed inset-0 ${feedTopPadClass} pb-28 px-5 overflow-y-auto ${feedBgClass} flex items-center justify-center`}>
         <div className="w-full max-w-sm bg-white rounded-3xl border border-[#E5E5E0] shadow-sm p-6 text-center space-y-4">
           <h2 className="font-display text-xl font-semibold text-[#1C1917]">
             Your family tree is empty
@@ -284,21 +379,16 @@ export function MobileTreeView({
   }
 
   return (
-    <div
-      className={`md:hidden fixed inset-0 overflow-y-auto smooth-500 ${
-        isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]'
-      }`}
-    >
-      {/* Top padding clears fixed header */}
-      <div className="pt-[122px] pb-24 px-3.5 max-w-lg mx-auto space-y-3.5">
-        {/* Title & member count header */}
-        <div className="flex items-end justify-between gap-2 px-0.5">
-          <div>
-            <h1 className="font-display text-2xl font-semibold text-[#1C1917] leading-tight">
+    <div className={`md:hidden fixed inset-0 overflow-y-auto smooth-500 ${feedBgClass}`}>
+      <div className={`${feedTopPadClass} pb-28 px-3.5 max-w-lg mx-auto space-y-3`}>
+        {/* Clean feed title & single member count (no duplicate top pill!) */}
+        <div className="flex items-end justify-between gap-2 px-0.5 pt-1">
+          <div className="min-w-0">
+            <h1 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight truncate">
               {data.treeTitle || 'Family Tree'}
             </h1>
-            <p className="text-xs text-[#66635E] mt-0.5">
-              {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Scroll down to browse branches
+            <p className="text-xs text-[#66635E] mt-0.5 tabular-nums">
+              {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Tap any card for details
             </p>
           </div>
           <button
@@ -311,8 +401,12 @@ export function MobileTreeView({
           </button>
         </div>
 
-        {/* Instagram-style horizontal scrollable generation chips */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 -mx-3.5 px-3.5">
+        {/* Sticky Instagram-style horizontal generation filter chips */}
+        <div
+          className={`sticky ${stickyTopClass} z-10 -mx-3.5 px-3.5 py-2 backdrop-blur-[8px] flex gap-1.5 overflow-x-auto no-scrollbar ${
+            isEditMode ? 'bg-[#EFECE5]/90' : 'bg-[#F7F7F5]/90'
+          }`}
+        >
           <button
             type="button"
             onClick={() => setActiveGenFilter('all')}
@@ -356,7 +450,7 @@ export function MobileTreeView({
         </div>
 
         {/* Vertical Family Thread Cards */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {activeGenFilter === 'all'
             ? groupedRoots.map((root) => renderBranchThread(root, 0, new Set<string>()))
             : filteredFlatList.map((p) => (
@@ -365,7 +459,7 @@ export function MobileTreeView({
         </div>
 
         {/* Quiet maker footer at bottom of phone scroll feed */}
-        <div className="pt-6 pb-2 text-center space-y-2">
+        <div className="pt-5 pb-2 text-center">
           <p className="text-[11px] text-[#78746E]">
             Love this? Made by <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
           </p>

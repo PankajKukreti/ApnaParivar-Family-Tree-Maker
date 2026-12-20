@@ -47,6 +47,7 @@ interface MemberDrawerProps {
   personId: string | null;
   roleMode: RoleMode;
   selection: SelectionContext;
+  showDemoBanner?: boolean;
   onClose: () => void;
   onJumpToPerson: (personId: string) => void;
   onDownloadPersonTree: (personId: string) => void;
@@ -69,6 +70,7 @@ export function MemberDrawer({
   personId,
   roleMode,
   selection,
+  showDemoBanner = false,
   onClose,
   onJumpToPerson,
   onDownloadPersonTree,
@@ -267,17 +269,26 @@ export function MemberDrawer({
 
   return (
     <>
+      <div
+        className="md:hidden fixed inset-0 z-40 bg-black/35 backdrop-blur-[1.5px] no-print"
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <aside
         aria-label="Selected family member profile"
-        className="fixed z-40 floating-pill flex flex-col overflow-hidden smooth-500 no-print left-2 right-2 bottom-2 max-h-[74vh] rounded-3xl md:left-auto md:top-[72px] md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl"
+        className={`fixed z-50 floating-pill flex flex-col overflow-hidden smooth-500 no-print left-0 right-0 bottom-0 max-h-[88vh] rounded-t-3xl md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
+          showDemoBanner ? 'md:top-[90px]' : 'md:top-[72px]'
+        }`}
       >
-        <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2 shrink-0" aria-hidden="true" />
-        <div className="flex-1 overflow-y-auto">
+        <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2.5 mb-1 shrink-0" aria-hidden="true" />
+        <div className="flex-1 overflow-y-auto pb-4 md:pb-0">
           {/* 1. Profile Cover Photo Banner */}
           <div className="relative h-28 w-full bg-[#ECECE6] overflow-hidden shrink-0">
             <img
               src={coverSrc}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/22 via-transparent to-black/10 pointer-events-none" />
