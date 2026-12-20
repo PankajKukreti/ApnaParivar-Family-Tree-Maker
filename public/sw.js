@@ -1,5 +1,5 @@
-const CACHE_NAME = 'family-tree-cache-v1';
-const APP_SHELL = ['/', '/index.html', '/icon.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'apnaparivar-cache-v1';
+const APP_SHELL = ['./', './index.html', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match('./index.html'))
     );
     return;
   }

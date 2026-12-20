@@ -1,0 +1,467 @@
+import { jsPDF } from 'jspdf';
+import QRCode from 'qrcode';
+import { FamilyTreeData, MARITAL_LABELS, Person } from '../types/family';
+import {
+  SelectionContext,
+  getChildrenIdsForPerson,
+  getLifespanText,
+  getSpouseSummary,
+  ordinal,
+} from './lineage';
+import { getResolvedPhotoUrl } from '../assets/sampleImages';
+
+function sanitizePdfFilename(title: string): string {
+  const clean = title
+    .replace(/[^a-zA-Z0-9\s-]/g, '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .slice(0, 64);
+  return `${clean || 'Family-Tree'}.pdf`;
+}
+
+function truncateText(doc: jsPDF, text: string, maxWidth: number): string {
+  if (!text) return '';
+  if (doc.getTextWidth(text) <= maxWidth) return text;
+  let trimmed = text;
+  while (trimmed.length > 1 && doc.getTextWidth(`${trimmed}...`) > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return `${trimmed.trimEnd()}...`;
+}
+
+function toRoman(num: number): string {
+  const pairs: Array<[number, string]> = [
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ];
+  let n = Math.max(1, num);
+  let out = '';
+  for (const [val, sym] of pairs) {
+    while (n >= val) {
+      out += sym;
+      n -= val;
+    }
+  }
+  return out;
+}
+
+/** Crop any image URL/dataUrl into a clean circular JPEG dataUrl for crisp PDF avatars */
+async function renderCircularAvatarDataUrl(src: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, size, size);
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+
+        // Cover-crop focused slightly toward top so faces stay centered
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        const scale = Math.max(size / Math.max(iw, 1), size / Math.max(ih, 1));
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (size - dw) / 2;
+        const dy = (size - dh) * 0.22;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** Minimal clean vector profile silhouette circle when a person has no photo */
+function drawCleanProfileIcon(doc: jsPDF, cx: number, cy: number, r: number) {
+  doc.setFillColor(238, 237, 232);
+  doc.setDrawColor(200, 198, 191);
+  doc.setLineWidth(0.25);
+  doc.circle(cx, cy, r, 'FD');
+
+  // Head
+  doc.setFillColor(126, 122, 114);
+  doc.circle(cx, cy - r * 0.2, r * 0.28, 'F');
+
+  // Shoulders arc drawn as clean rounded ellipse clipped gently by base circle stroke
+  doc.ellipse(cx, cy + r * 0.45, r * 0.52, r * 0.34, 'F');
+
+  // Clean outer ring mask stroke so icon feels neat and balanced
+  doc.setDrawColor(200, 198, 191);
+  doc.setLineWidth(0.3);
+  doc.circle(cx, cy, r, 'S');
+}
+
+interface EditorialRow {
+  gen: number;
+  title: string;
+  ordinalText: string;
+  isSelfRow: boolean;
+  people: Person[];
+}
+
+function buildEditorialRows(
+  data: FamilyTreeData,
+  generations: Record<string, number>,
+  selection: SelectionContext,
+  scope: 'full' | 'direct'
+): { pdfTitle: string; rows: EditorialRow[]; totalCount: number } {
+  const includedIds =
+    scope === 'direct' && selection.selectedId
+      ? Array.from(selection.highlightedPersonIds)
+      : Object.keys(data.people);
+
+  const byGen: Record<number, Person[]> = {};
+  for (const id of includedIds) {
+    const p = data.people[id];
+    if (!p) continue;
+    const g = generations[id] || 1;
+    if (!byGen[g]) byGen[g] = [];
+    byGen[g].push(p);
+  }
+
+  const sortedGens = Object.keys(byGen)
+    .map(Number)
+    .sort((a, b) => a - b);
+
+  const rows: EditorialRow[] = sortedGens.map((gen) => {
+    const people = (byGen[gen] || []).sort(
+      (a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name)
+    );
+    return {
+      gen,
+      title: selection.rowLabelByGen[gen]?.title || `${ordinal(gen)} Generation`,
+      ordinalText: toRoman(gen),
+      isSelfRow: selection.selectedGen === gen,
+      people,
+    };
+  });
+
+  const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
+  const pdfTitle = selectedPerson
+    ? `Family Archive · ${selectedPerson.name}`
+    : `${data.treeTitle || 'Family Tree'} Archive`;
+
+  return { pdfTitle, rows, totalCount: includedIds.length };
+}
+
+/**
+ * Generates and directly downloads a newspaper-editorial A4 multi-page PDF.
+ * Dynamically measures every generation row so sections NEVER overlap!
+ */
+export async function downloadFamilyTreePdf(
+  data: FamilyTreeData,
+  generations: Record<string, number>,
+  selection: SelectionContext,
+  scope: 'full' | 'direct'
+): Promise<{ filename: string; pageCount: number }> {
+  const { pdfTitle, rows, totalCount } = buildEditorialRows(data, generations, selection, scope);
+
+  // Pre-crop circular avatars in parallel (safe fallback to minimal vector profile icon)
+  const avatarCache: Record<string, string | null> = {};
+  const allPeople = rows.flatMap((r) => r.people);
+  await Promise.all(
+    allPeople.map(async (p) => {
+      const src = getResolvedPhotoUrl(p);
+      avatarCache[p.id] = src ? await renderCircularAvatarDataUrl(src) : null;
+    })
+  );
+
+  // Tiny scannable QR code pointing to the live interactive ApnaParivar app
+  let qrDataUrl: string | null = null;
+  try {
+    const shareUrl =
+      typeof window !== 'undefined' && window.location.origin.startsWith('http')
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://pankajkukreti.github.io/apnaparivar/';
+    qrDataUrl = await QRCode.toDataURL(shareUrl, {
+      margin: 0,
+      width: 120,
+      color: { dark: '#1C1917', light: '#FFFFFF' },
+    });
+  } catch {
+    qrDataUrl = null;
+  }
+
+  const doc = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pageW = doc.internal.pageSize.getWidth(); // 297mm
+  const pageH = doc.internal.pageSize.getHeight(); // 210mm
+  const marginX = 16;
+  const contentW = pageW - marginX * 2;
+  const editionDate = new Date().toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  // Grid & real measured vertical metrics (guaranteed zero overlap!)
+  const COLS = 3;
+  const COL_GAP = 7;
+  const ENTRY_H = 19;
+  const ENTRY_GAP_Y = 3.5;
+  const SECTION_HEADER_H = 9.5;
+  const SECTION_BOTTOM_PAD = 6;
+  const BODY_TOP = 30;
+  const BODY_BOTTOM = pageH - 14;
+  const AVATAR_R = 6.2;
+
+  const drawMasthead = (pageNum: number, totalPages: number) => {
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, pageW, pageH, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(115, 110, 102);
+    doc.text(
+      scope === 'direct'
+        ? 'APNAPARIVAR  ·  DIRECT LINE EDITION'
+        : 'APNAPARIVAR  ·  COMPLETE FAMILY EDITION',
+      marginX,
+      12.5
+    );
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(115, 110, 102);
+    doc.text(editionDate, pageW - marginX, 12.5, { align: 'right' });
+
+    doc.setFont('times', 'bold');
+    doc.setFontSize(20);
+    doc.setTextColor(28, 25, 23);
+    doc.text(truncateText(doc, pdfTitle, contentW - 32), marginX, 20.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(87, 83, 78);
+    doc.text(`Page ${pageNum} of ${totalPages}`, pageW - marginX, 20.5, { align: 'right' });
+
+    // Classic editorial double rule
+    doc.setDrawColor(28, 25, 23);
+    doc.setLineWidth(0.55);
+    doc.line(marginX, 23.8, pageW - marginX, 23.8);
+    doc.setLineWidth(0.18);
+    doc.line(marginX, 24.9, pageW - marginX, 24.9);
+  };
+
+  const drawFooter = () => {
+    doc.setDrawColor(214, 211, 205);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, pageH - 12, pageW - marginX, pageH - 12);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.1);
+    doc.setTextColor(120, 116, 108);
+    doc.text(`Edition ${editionDate}  ·  ${totalCount} Members  ·  Made by Pankaj Kukreti`, marginX, pageH - 6);
+
+    if (qrDataUrl) {
+      doc.addImage(qrDataUrl, 'PNG', pageW - marginX - 9, pageH - 10.6, 9, 9);
+      doc.setFontSize(6.6);
+      doc.text('Scan to open interactive tree', pageW - marginX - 11.5, pageH - 6, { align: 'right' });
+    } else {
+      doc.text('ApnaParivar: Family Tree Maker', pageW - marginX, pageH - 6, { align: 'right' });
+    }
+  };
+
+  // Pre-paginate sections into exact A4 slices (splits huge generations cleanly across pages!)
+  interface PageChunk {
+    row: EditorialRow;
+    peopleSlice: Person[];
+    isContinuation: boolean;
+  }
+  const pages: PageChunk[][] = [[]];
+  let simY = BODY_TOP;
+
+  rows.forEach((row) => {
+    let offset = 0;
+    while (offset < row.people.length) {
+      const remainingH = BODY_BOTTOM - simY;
+      const neededMinH = SECTION_HEADER_H + ENTRY_H + 3;
+      if (remainingH < neededMinH && pages[pages.length - 1].length > 0) {
+        pages.push([]);
+        simY = BODY_TOP;
+      }
+      const availForEntries = Math.max(BODY_BOTTOM - simY - SECTION_HEADER_H - SECTION_BOTTOM_PAD, ENTRY_H);
+      const maxSubRows = Math.max(
+        1,
+        Math.floor((availForEntries + ENTRY_GAP_Y) / (ENTRY_H + ENTRY_GAP_Y))
+      );
+      const take = Math.min(maxSubRows * COLS, row.people.length - offset);
+      const slice = row.people.slice(offset, offset + take);
+      const subRowsUsed = Math.ceil(slice.length / COLS);
+      const blockH =
+        SECTION_HEADER_H +
+        subRowsUsed * ENTRY_H +
+        Math.max(subRowsUsed - 1, 0) * ENTRY_GAP_Y +
+        SECTION_BOTTOM_PAD;
+
+      pages[pages.length - 1].push({
+        row,
+        peopleSlice: slice,
+        isContinuation: offset > 0,
+      });
+      simY += blockH;
+      offset += take;
+    }
+  });
+
+  const totalPages = pages.length;
+
+  pages.forEach((chunks, pIdx) => {
+    if (pIdx > 0) doc.addPage();
+    drawMasthead(pIdx + 1, totalPages);
+
+    let cursorY = BODY_TOP;
+
+    chunks.forEach((chunk, cIdx) => {
+      const { row, peopleSlice, isContinuation } = chunk;
+      const colW = (contentW - COL_GAP * (COLS - 1)) / COLS;
+      const subRows = Math.ceil(peopleSlice.length / COLS);
+
+      // Editorial section header (Roman numeral + calm small-caps title)
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(row.isSelfRow ? 20 : 28, row.isSelfRow ? 83 : 25, row.isSelfRow ? 45 : 23);
+      const heading = `${row.ordinalText}  ·  ${row.title.toUpperCase()}${
+        isContinuation ? ' (CONT.)' : ''
+      }`;
+      doc.text(heading, marginX, cursorY + 4.8);
+
+      if (row.isSelfRow) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(61, 107, 80);
+        doc.text('SELECTED GENERATION', pageW - marginX, cursorY + 4.8, { align: 'right' });
+      }
+
+      // Crisp hairline rule directly beneath section title
+      doc.setDrawColor(row.isSelfRow ? 20 : 210, row.isSelfRow ? 83 : 207, row.isSelfRow ? 45 : 200);
+      doc.setLineWidth(row.isSelfRow ? 0.35 : 0.22);
+      doc.line(marginX, cursorY + 6.5, pageW - marginX, cursorY + 6.5);
+
+      const gridTop = cursorY + SECTION_HEADER_H;
+
+      peopleSlice.forEach((p, idx) => {
+        const col = idx % COLS;
+        const sr = Math.floor(idx / COLS);
+        const ex = marginX + col * (colW + COL_GAP);
+        const ey = gridTop + sr * (ENTRY_H + ENTRY_GAP_Y);
+        const isSelf = p.id === selection.selectedId;
+
+        // Ultra-subtle whisper highlight for selected person (zero dark green slab!)
+        if (isSelf) {
+          doc.setFillColor(242, 247, 243);
+          doc.rect(ex - 1.5, ey - 1, colW + 3, ENTRY_H + 1, 'F');
+          doc.setDrawColor(20, 83, 45);
+          doc.setLineWidth(0.7);
+          doc.line(ex - 1.5, ey - 1, ex - 1.5, ey + ENTRY_H);
+        } else {
+          // Subtle bottom hairline divider separating editorial entries
+          doc.setDrawColor(232, 230, 224);
+          doc.setLineWidth(0.2);
+          doc.line(ex, ey + ENTRY_H, ex + colW, ey + ENTRY_H);
+        }
+
+        // Real circular portrait photo OR clean minimal profile icon circle
+        const cx = ex + AVATAR_R + 0.5;
+        const cy = ey + ENTRY_H / 2 - 0.5;
+        const avatarData = avatarCache[p.id];
+        if (avatarData) {
+          doc.addImage(avatarData, 'JPEG', cx - AVATAR_R, cy - AVATAR_R, AVATAR_R * 2, AVATAR_R * 2);
+          doc.setDrawColor(200, 198, 191);
+          doc.setLineWidth(0.25);
+          doc.circle(cx, cy, AVATAR_R, 'S');
+        } else {
+          drawCleanProfileIcon(doc, cx, cy, AVATAR_R);
+        }
+
+        const textX = ex + AVATAR_R * 2 + 4;
+        const maxTextW = Math.max(colW - (AVATAR_R * 2 + 5.5), 24);
+
+        // Line 1: Tiny quiet title / Late prefix (smaller than name!)
+        const prefixParts: string[] = [];
+        if (p.isLate) prefixParts.push('LATE');
+        if (p.title) prefixParts.push(p.title.toUpperCase());
+        const prefixLine = prefixParts.join(' · ');
+        if (prefixLine) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(6);
+          doc.setTextColor(p.isLate ? 153 : 120, p.isLate ? 75 : 116, p.isLate ? 75 : 108);
+          doc.text(prefixLine, textX, ey + 4.1);
+        }
+
+        // Line 2: Bigger bold editorial serif Name (primary focus!)
+        doc.setFont('times', 'bold');
+        doc.setFontSize(11.5);
+        doc.setTextColor(28, 25, 23);
+        const nameY = prefixLine ? ey + 9.2 : ey + 7.2;
+        const displayName = p.nickname ? `${p.name} (${p.nickname})` : p.name;
+        doc.text(truncateText(doc, displayName, maxTextW), textX, nameY);
+
+        // Line 3: Quiet Spouse line
+        const spouseSummary = getSpouseSummary(data, p.id);
+        let metaY = nameY + 4.2;
+        if (spouseSummary) {
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(7.1);
+          doc.setTextColor(68, 64, 60);
+          doc.text(truncateText(doc, spouseSummary, maxTextW), textX, metaY);
+          metaY += 3.6;
+        }
+
+        // Line 4: Concise life details (marital · city · years · kids)
+        const kids = getChildrenIdsForPerson(data, p.id).length;
+        const metaParts = [MARITAL_LABELS[p.maritalStatus]];
+        if (p.hometown) metaParts.push(p.hometown);
+        const life = getLifespanText(p);
+        if (life && life !== 'Late') metaParts.push(life);
+        if (kids > 0) metaParts.push(`${kids} ${kids === 1 ? 'child' : 'children'}`);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.6);
+        doc.setTextColor(115, 110, 102);
+        doc.text(truncateText(doc, metaParts.join(' · '), maxTextW), textX, Math.min(metaY, ey + ENTRY_H - 2.3));
+      });
+
+      const blockH =
+        SECTION_HEADER_H +
+        subRows * ENTRY_H +
+        Math.max(subRows - 1, 0) * ENTRY_GAP_Y +
+        SECTION_BOTTOM_PAD;
+      cursorY += blockH;
+
+      // Extra calm breathing space if next chunk is another section
+      if (cIdx < chunks.length - 1) {
+        cursorY += 1;
+      }
+    });
+
+    drawFooter();
+  });
+
+  const filename = sanitizePdfFilename(pdfTitle);
+  doc.save(filename);
+  return { filename, pageCount: totalPages };
+}

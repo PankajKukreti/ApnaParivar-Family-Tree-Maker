@@ -20,7 +20,7 @@ export function PWAUpdateBanner() {
 
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('./sw.js')
         .then((reg) => {
           if (reg.waiting) setWaitingWorker(reg.waiting);
           reg.addEventListener('updatefound', () => {
@@ -89,7 +89,7 @@ export function PWAUpdateBanner() {
           className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#E4DDD1] shadow-md text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center justify-center gap-2 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5 text-[#14532D]" />
-          Install Family Tree
+          Install ApnaParivar
         </button>
       )}
     </div>

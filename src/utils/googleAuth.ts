@@ -1,15 +1,55 @@
 import { initializeApp, getApps } from 'firebase/app';
 import {
+  Auth,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
   User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-const auth = getAuth(app);
+interface FirebaseWebConfig {
+  projectId?: string;
+  appId?: string;
+  apiKey?: string;
+  authDomain?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+}
+
+// Prefer environment variables (GitHub Actions Secrets / self-hosting).
+// Safely load local firebase-applet-config.json only when present (so GitHub repos
+// can delete it completely to stay clear of secret-scanning alerts without breaking builds).
+const localConfigModules = import.meta.glob<FirebaseWebConfig | { default: FirebaseWebConfig }>(
+  '../../firebase-applet-config.json',
+  { eager: true }
+);
+const rawLocalModule = Object.values(localConfigModules)[0];
+const localConfig: FirebaseWebConfig = rawLocalModule
+  ? 'default' in rawLocalModule
+    ? rawLocalModule.default
+    : rawLocalModule
+  : {};
+
+const firebaseConfig: FirebaseWebConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || localConfig.apiKey || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || localConfig.authDomain || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || localConfig.projectId || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || localConfig.storageBucket || '',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || localConfig.messagingSenderId || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || localConfig.appId || '',
+};
+
+const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId
+);
+
+let auth: Auth | null = null;
+if (isFirebaseConfigured) {
+  const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+  auth = getAuth(app);
+}
 
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
@@ -32,6 +72,10 @@ export interface GoogleSession {
 export function initGoogleAuth(
   onUserChange: (session: GoogleSession | null) => void
 ): () => void {
+  if (!auth) {
+    onUserChange(null);
+    return () => undefined;
+  }
   return onAuthStateChanged(auth, (user) => {
     if (user) {
       onUserChange({ user, accessToken: cachedAccessToken });
@@ -45,6 +89,11 @@ export function initGoogleAuth(
 }
 
 export async function signInWithGoogle(): Promise<{ user: User; accessToken: string }> {
+  if (!auth) {
+    throw new Error(
+      'Google Sheets sign-in is not configured on this copy yet. Your tree still saves safely on this device.'
+    );
+  }
   isSigningIn = true;
   try {
     const result = await signInWithPopup(auth, provider);
@@ -69,5 +118,7 @@ export function clearGoogleAccessToken(): void {
 
 export async function signOutGoogle(): Promise<void> {
   cachedAccessToken = null;
-  await auth.signOut();
+  if (auth) {
+    await auth.signOut();
+  }
 }
