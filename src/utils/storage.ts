@@ -360,3 +360,38 @@ export function saveLastSelectedId(personId: string | null): void {
   }
 }
 
+
+
+/** "Chart prepared for" details printed at the bottom right of every PDF page (kept on this device only) */
+const PREPARED_FOR_KEY = 'family_tree_v1_prepared_for';
+export function loadPreparedFor(): string {
+  try {
+    return localStorage.getItem(PREPARED_FOR_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+export function savePreparedFor(text: string): void {
+  try {
+    localStorage.setItem(PREPARED_FOR_KEY, text.slice(0, 400));
+  } catch {
+    /* storage unavailable — PDF simply prints without it */
+  }
+}
+
+/** Remembers the "Names only" card view */
+const COMPACT_KEY = 'family_tree_v1_names_only';
+export function loadNamesOnly(): boolean {
+  try {
+    return localStorage.getItem(COMPACT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+export function saveNamesOnly(on: boolean): void {
+  try {
+    localStorage.setItem(COMPACT_KEY, on ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+}

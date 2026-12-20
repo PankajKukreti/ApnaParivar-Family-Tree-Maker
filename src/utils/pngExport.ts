@@ -2,6 +2,7 @@ import { FamilyTreeData } from '../types/family';
 import {
   CARD_HEIGHT,
   CARD_WIDTH,
+  COMPACT_CARDS,
   TreeLayout,
   formatFullName,
   getLifespanText,
@@ -153,12 +154,14 @@ export async function downloadFamilyTreePng(
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Circular avatar
+    // Circular avatar (skipped in "Names only" view)
     const cx = pos.x + CARD_WIDTH / 2;
     const cy = pos.y + 42;
     const r = 24;
     const img = photoMap.get(p.id);
-    if (img) {
+    if (COMPACT_CARDS) {
+      // no photo circle
+    } else if (img) {
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -183,7 +186,7 @@ export async function downloadFamilyTreePng(
     }
 
     // Late dot
-    if (p.isLate) {
+    if (p.isLate && !COMPACT_CARDS) {
       ctx.beginPath();
       ctx.arc(cx + r - 3, cy - r + 3, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = '#B95A5A';
@@ -198,8 +201,9 @@ export async function downloadFamilyTreePng(
     ctx.font = '600 12.5px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.textAlign = 'center';
     const fullName = formatFullName(p);
-    const trimmed = fullName.length > 22 ? `${fullName.slice(0, 21)}…` : fullName;
-    ctx.fillText(trimmed, cx, pos.y + 84);
+    const maxChars = COMPACT_CARDS ? 16 : 22;
+    const trimmed = fullName.length > maxChars ? `${fullName.slice(0, maxChars - 1)}…` : fullName;
+    ctx.fillText(trimmed, cx, pos.y + (COMPACT_CARDS ? 34 : 84));
 
     // Nickname or lifespan
     const sub = p.nickname
@@ -208,7 +212,7 @@ export async function downloadFamilyTreePng(
     if (sub) {
       ctx.fillStyle = '#78746E';
       ctx.font = '400 10.5px "Plus Jakarta Sans", system-ui, sans-serif';
-      ctx.fillText(sub.slice(0, 24), cx, pos.y + 101);
+      ctx.fillText(sub.slice(0, COMPACT_CARDS ? 18 : 24), cx, pos.y + (COMPACT_CARDS ? 52 : 101));
     }
     ctx.textAlign = 'left';
   }

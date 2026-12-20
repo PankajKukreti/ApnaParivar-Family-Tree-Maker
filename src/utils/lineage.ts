@@ -1,13 +1,37 @@
 import { FamilyTreeData, Person, Union } from '../types/family';
 
 // Compact vertical card geometry inspired by the pastel branch reference
-export const CARD_WIDTH = 148;
-export const CARD_HEIGHT = 152;
+// Card sizes switch between normal (with photo) and "Names only" compact cards
+export let CARD_WIDTH = 148;
+export let CARD_HEIGHT = 152;
 export const SPOUSE_GAP = 22;
 export const PREV_SPOUSE_EXTRA_GAP = 22;
 export const SIBLING_GAP = 32;
 export const COUPLE_PAD = 8;
-export const GEN_ROW_HEIGHT = 226;
+export let GEN_ROW_HEIGHT = 226;
+export let COMPACT_CARDS = false;
+
+/** "Names only" view: smaller cards without photos so big families take less space */
+export function setCompactCards(on: boolean): void {
+  COMPACT_CARDS = on;
+  CARD_WIDTH = on ? 112 : 148;
+  CARD_HEIGHT = on ? 74 : 152;
+  GEN_ROW_HEIGHT = on ? 132 : 226;
+}
+
+/** Big families (60+ people) open folded: only the top 3 generations are shown, tap + to open a branch */
+export const BIG_FAMILY_SIZE = 60;
+export function getStartFoldedUnionIds(data: FamilyTreeData): Set<string> {
+  const folded = new Set<string>();
+  if (Object.keys(data.people).length < BIG_FAMILY_SIZE) return folded;
+  const gens = computeGenerations(data);
+  for (const u of Object.values(data.unions)) {
+    if (u.childrenIds.length === 0) continue;
+    const g = Math.min(...u.partnerIds.map((pid) => gens[pid] || 1));
+    if (g >= 3) folded.add(u.id);
+  }
+  return folded;
+}
 export const CANVAS_PAD_X = 248; // comfortable room on left so 1st/2nd/3rd/4th Gen never clips
 export const CANVAS_PAD_TOP = 132; // space above root for editable family ribbon
 export const CANVAS_PAD_BOTTOM = 110;
@@ -763,18 +787,22 @@ export function computeTreeLayout(
       if (!allowedIds) return true;
       return u.partnerIds.some((pid) => allowedIds!.has(pid));
     });
-    const activeUnions = rawUnions.slice(0, 2);
+    // Up to 2 marriages on the row, PLUS any "father/mother only" child group
+    // (child's other parent unknown) so those children always hang under this person
+    const coupleUnions = rawUnions.filter((u) => u.partnerIds.length > 1).slice(0, 2);
+    const soloUnions = rawUnions.filter((u) => u.partnerIds.length === 1);
+    const activeUnions = [...coupleUnions, ...soloUnions];
     const members: string[] = [];
 
-    if (activeUnions.length === 2) {
-      const sp1 = getSpouseId(activeUnions[0], anchorId);
-      const sp2 = getSpouseId(activeUnions[1], anchorId);
+    if (coupleUnions.length === 2) {
+      const sp1 = getSpouseId(coupleUnions[0], anchorId);
+      const sp2 = getSpouseId(coupleUnions[1], anchorId);
       if (sp1 && data.people[sp1] && (!allowedIds || allowedIds.has(sp1))) members.push(sp1);
       members.push(anchorId);
       if (sp2 && data.people[sp2] && (!allowedIds || allowedIds.has(sp2))) members.push(sp2);
-    } else if (activeUnions.length === 1) {
+    } else if (coupleUnions.length === 1) {
       members.push(anchorId);
-      const sp = getSpouseId(activeUnions[0], anchorId);
+      const sp = getSpouseId(coupleUnions[0], anchorId);
       if (sp && data.people[sp] && (!allowedIds || allowedIds.has(sp))) members.push(sp);
     } else {
       members.push(anchorId);
@@ -942,11 +970,13 @@ export function computeTreeLayout(
         bridges.push(bridge);
         bridgeMap[u.id] = bridge;
       } else if (pPos) {
+        // "Father/mother only" children: plain line, never labelled as an earlier marriage
+        const isSoloGroup = u.partnerIds.length === 1;
         const bridge: MarriageBridge = {
           unionId: u.id,
           order: u.order,
-          showOrderLabel: unions.length > 1,
-          isPrevious,
+          showOrderLabel: isSoloGroup ? false : unions.length > 1,
+          isPrevious: isSoloGroup ? false : isPrevious,
           x1: pPos.x + CARD_WIDTH / 2,
           y1: pPos.y + CARD_HEIGHT,
           x2: pPos.x + CARD_WIDTH / 2,
@@ -1007,6 +1037,12 @@ export function computeTreeLayout(
   let rootCursorX = CANVAS_PAD_X;
   for (const anchorId of rootAnchors) {
     if (placedPeople.has(anchorId)) continue;
+    // Married into the family: they sit beside their spouse inside the tree,
+    // never as a separate tree (matters when a branch is folded)
+    const marriedIn = getUnionsForPerson(data, anchorId).some((u) =>
+      u.partnerIds.some((pid) => pid !== anchorId && data.people[pid]?.parentUnionId)
+    );
+    if (marriedIn) continue;
     const g = generations[anchorId] || 1;
     const startY = CANVAS_PAD_TOP + (g - 1) * GEN_ROW_HEIGHT;
     const subW = measureSubtree(anchorId);

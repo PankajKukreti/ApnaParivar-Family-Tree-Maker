@@ -10,6 +10,7 @@ import {
   ordinal,
 } from './lineage';
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
+import { loadPreparedFor } from './storage';
 
 function sanitizePdfFilename(title: string): string {
   const clean = title
@@ -300,6 +301,13 @@ export async function downloadFamilyTreePdf(
   ];
   const genColor = (gen: number) => GEN_COLORS[(Math.max(gen, 1) - 1) % GEN_COLORS.length];
 
+  // Up to 4 short lines from Settings → "Chart prepared for"
+  const preparedForLines = loadPreparedFor()
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+
   const drawFooter = () => {
     doc.setDrawColor(214, 211, 205);
     doc.setLineWidth(0.2);
@@ -309,6 +317,23 @@ export async function downloadFamilyTreePdf(
     doc.setFontSize(7.1);
     doc.setTextColor(120, 116, 108);
     doc.text(`Edition ${editionDate}  ·  ${totalCount} Members  ·  Made by Pankaj Kukreti`, marginX, pageH - 6);
+
+    // "Chart prepared for" details (Settings) — small, right side of the footer, left of the QR code
+    if (preparedForLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.8);
+      doc.setTextColor(87, 83, 78);
+      const blockRight = pageW - marginX - 58;
+      const lineH = 2.3;
+      const startY = pageH - 2.6 - (preparedForLines.length - 1) * lineH;
+      preparedForLines.forEach((ln, i) => {
+        doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
+        doc.text(truncateText(doc, ln, 110), blockRight, startY + i * lineH, { align: 'right' });
+      });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.1);
+      doc.setTextColor(120, 116, 108);
+    }
 
     if (qrDataUrl) {
       doc.addImage(qrDataUrl, 'PNG', pageW - marginX - 9, pageH - 10.6, 9, 9);
