@@ -1,0 +1,6 @@
+{
+  "name": "ApnaParivar: Family Tree Maker",
+  "description": "Free interactive family tree maker by Pankaj Kukreti. Trace parents and grandparents in one tap, save safely to your Google Sheet, import from Excel, share on WhatsApp, and print clean newspaper-style PDF charts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

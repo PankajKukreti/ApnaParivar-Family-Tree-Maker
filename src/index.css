@@ -1,0 +1,320 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-canvas: #F7F7F5;
+  --color-surface: #FFFFFF;
+  --color-line: #E5E5E0;
+  --color-ink: #1C1917;
+  --color-muted: #66635E;
+  --color-accent: #14532D;
+  --color-accent-soft: #ECFDF5;
+  --color-bronze: #92400E;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    overscroll-behavior: none;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    overscroll-behavior: none;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+    transition-duration: 500ms;
+    transition-timing-function: ease-in-out;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Soft-glare FigJam-inspired dot-grid canvas */
+.dot-canvas {
+  background-color: #F7F7F5;
+  background-image: radial-gradient(circle, #D4D4CE 1.15px, transparent 1.15px);
+  background-size: 24px 24px;
+  transition: background-color 550ms ease-in-out;
+}
+
+/* Subtle warmer darker-ivory canvas shift in Edit Mode so users immediately know they can edit */
+.dot-canvas-edit {
+  background-color: #EFECE5;
+  background-image: radial-gradient(circle, #CFC8B9 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+  box-shadow: inset 0 0 0 2px rgba(20, 83, 45, 0.14);
+}
+
+@keyframes rootsDraw {
+  from {
+    stroke-dashoffset: 320;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes rootsNodePulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.roots-draw {
+  stroke-dasharray: 320;
+  animation: rootsDraw 1400ms ease-in-out forwards;
+}
+
+.roots-node {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rootsNodePulse 2400ms ease-in-out infinite;
+}
+
+@keyframes settingsLandingPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(20, 83, 45, 0.55);
+    background-color: rgba(20, 83, 45, 0.14);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(20, 83, 45, 0);
+    background-color: rgba(20, 83, 45, 0.06);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(20, 83, 45, 0);
+  }
+}
+
+.settings-landing-pulse {
+  animation: settingsLandingPulse 950ms ease-out 2;
+}
+
+/* Hide scrollbars cleanly on horizontal chip rails (mobile Instagram-style chips) */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.smooth-500 {
+  transition-property: color, background-color, border-color, stroke, stroke-opacity, fill, fill-opacity, opacity, transform, box-shadow, filter;
+  transition-duration: 500ms;
+  transition-timing-function: ease-in-out;
+}
+
+.smooth-650 {
+  transition-property: stroke, stroke-opacity, stroke-width, opacity, transform, filter;
+  transition-duration: 650ms;
+  transition-timing-function: ease-in-out;
+}
+
+.floating-pill {
+  background-color: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1px solid #E5E5E0;
+  box-shadow: 0 4px 16px -4px rgba(28, 25, 23, 0.08), 0 1px 3px rgba(28, 25, 23, 0.04);
+}
+
+/* Collapsible FAQ accordion >= 500ms ease-in-out */
+.faq-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 500ms ease-in-out, opacity 500ms ease-in-out;
+  opacity: 0;
+}
+
+.faq-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.faq-accordion-inner {
+  overflow: hidden;
+}
+
+/* Hover cue expands smoothly inside card without shifting neighbors */
+.card-hover-hint {
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity 500ms ease-in-out, transform 500ms ease-in-out;
+}
+
+.member-card-wrapper:hover .card-hover-hint,
+.member-card-wrapper:focus-within .card-hover-hint {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Inline quick-add ghost box and edge + connectors (zero neighbor shift) */
+.quick-add-ghost {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.95);
+  transition: opacity 500ms ease-in-out, transform 500ms ease-in-out, border-color 500ms ease-in-out, background-color 500ms ease-in-out;
+}
+
+.member-card-wrapper:hover .quick-add-ghost,
+.member-card-wrapper:focus-within .quick-add-ghost,
+.member-card-wrapper[data-selected="true"] .quick-add-ghost {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+/* Smooth lineage draw pulse */
+@keyframes traceHighlight {
+  from {
+    stroke-dashoffset: 60;
+    opacity: 0.35;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.connector-active {
+  stroke-dasharray: none;
+  animation: traceHighlight 650ms ease-in-out forwards;
+}
+
+/* Previous spouse card stays softly faded until hovered or focused */
+.prev-spouse-card {
+  opacity: 0.56;
+  transition: opacity 500ms ease-in-out, transform 500ms ease-in-out;
+}
+
+.prev-spouse-card:hover,
+.prev-spouse-card:focus-within {
+  opacity: 1;
+}
+
+/* Calm skeleton loading shimmer for View <-> Edit mode switching */
+@keyframes skeletonShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #ECECE6 25%, #F6F6F2 50%, #ECECE6 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1100ms ease-in-out infinite;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard keycap style for Guide page */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #1C1917;
+  background: #FFFFFF;
+  border: 1px solid #D4D4CE;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Dedicated high-res vector staircase print layout */
+@media screen {
+  .print-only {
+    display: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+    overflow: visible !important;
+    height: auto !important;
+    overscroll-behavior: auto !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-page {
+    page-break-after: always;
+    break-after: page;
+    background: #FFFFFF !important;
+    color: #111111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .print-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

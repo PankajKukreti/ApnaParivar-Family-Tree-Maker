@@ -1,0 +1,207 @@
+import { Plus } from 'lucide-react';
+import { Person } from '../types/family';
+import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, formatFullName } from '../utils/lineage';
+import { AvatarCircle } from './AvatarCircle';
+
+export type GhostSide = 'right' | 'left' | 'none';
+
+interface MemberCardProps {
+  person: Person;
+  x: number;
+  y: number;
+  theme: BranchTheme;
+  isSelected: boolean;
+  isHighlighted: boolean;
+  hasSelection: boolean;
+  isPreviousSpouse?: boolean;
+  roleLabel: string;
+  isHandTool: boolean;
+  canAddParents: boolean;
+  canAddSpouse: boolean;
+  ghostSide: GhostSide;
+  onSelect: (personId: string) => void;
+  onQuickAddParents?: (personId: string) => void;
+  onQuickAddSpouse?: (personId: string) => void;
+  onQuickAddSibling?: (personId: string) => void;
+  onQuickAddChild?: (personId: string) => void;
+  onHoverChange?: (personId: string | null) => void;
+}
+
+export function MemberCard({
+  person,
+  x,
+  y,
+  theme,
+  isSelected,
+  isHighlighted,
+  hasSelection,
+  isPreviousSpouse = false,
+  roleLabel,
+  isHandTool,
+  canAddParents,
+  canAddSpouse,
+  ghostSide,
+  onSelect,
+  onQuickAddParents,
+  onQuickAddSpouse,
+  onQuickAddSibling,
+  onQuickAddChild,
+  onHoverChange,
+}: MemberCardProps) {
+  const fullName = formatFullName(person);
+  const dimmed = hasSelection && !isHighlighted;
+  const shouldFadePrev = isPreviousSpouse && !isSelected && !isHighlighted && !dimmed;
+
+  const handleSideQuickAdd = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (canAddSpouse) {
+      onQuickAddSpouse?.(person.id);
+    } else {
+      onQuickAddSibling?.(person.id);
+    }
+  };
+
+  return (
+    <div
+      data-selected={isSelected ? 'true' : 'false'}
+      className={`member-card-wrapper absolute smooth-500 ${shouldFadePrev ? 'prev-spouse-card' : ''}`}
+      style={{
+        left: `${x}px`,
+        top: `${y}px`,
+        width: `${CARD_WIDTH}px`,
+        height: `${CARD_HEIGHT}px`,
+        opacity: dimmed ? 0.36 : shouldFadePrev ? undefined : 1,
+        filter: dimmed ? 'grayscale(100%)' : 'none',
+        zIndex: isSelected ? 26 : isHighlighted ? 14 : 6,
+      }}
+      onMouseEnter={() => onHoverChange?.(person.id)}
+      onMouseLeave={() => onHoverChange?.(null)}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          if (isHandTool) return;
+          e.stopPropagation();
+          onSelect(person.id);
+        }}
+        aria-pressed={isSelected}
+        aria-label={`${fullName}${roleLabel ? `, ${roleLabel}` : ''}`}
+        style={{
+          backgroundColor: isSelected ? '#F2F8F4' : theme.cardBg,
+          borderColor: isSelected
+            ? '#14532D'
+            : isHighlighted
+              ? '#3D6B50'
+              : theme.cardBorder,
+          borderStyle: isPreviousSpouse && !isSelected && !isHighlighted ? 'dashed' : 'solid',
+        }}
+        className={`w-full h-full rounded-[20px] px-2.5 py-2.5 flex flex-col items-center justify-center text-center overflow-hidden border-[1.5px] smooth-500 ${
+          isHandTool ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+        } ${
+          isSelected
+            ? 'shadow-[0_12px_28px_-8px_rgba(20,83,45,0.22)] -translate-y-0.5 ring-2 ring-[#14532D]/18'
+            : isHighlighted
+              ? 'shadow-sm'
+              : 'shadow-[0_2px_8px_-2px_rgba(28,25,23,0.06)] hover:shadow-[0_10px_22px_-6px_rgba(28,25,23,0.12)] hover:-translate-y-0.5'
+        }`}
+      >
+        <div className="mb-1.5">
+          <AvatarCircle person={person} size="md" />
+        </div>
+
+        <span className="text-[12px] leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5">
+          {person.isLate && (
+            <span
+              className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
+              title="Late"
+              aria-hidden="true"
+            />
+          )}
+          {fullName}
+        </span>
+
+        {person.nickname && (
+          <span className="text-[10px] text-[#5C5852] truncate max-w-full mt-0.5">
+            &ldquo;{person.nickname}&rdquo;
+          </span>
+        )}
+
+        {/* Calm muted light-grey capsule (only Selected keeps a gentle sage highlight) */}
+        {roleLabel && (
+          <span
+            className={`mt-1.5 px-2.5 py-0.5 rounded-full text-[9.5px] font-medium tracking-tight leading-tight max-w-full truncate border ${
+              isSelected
+                ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
+                : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'
+            }`}
+          >
+            {roleLabel}
+          </span>
+        )}
+
+        {person.birthDate && (
+          <span className="text-[9.5px] text-[#66635E] truncate max-w-full mt-0.5 tabular-nums">
+            {person.birthDate}
+          </span>
+        )}
+      </button>
+
+      {/* Inline Quick-Add Ghost Connectors — placed ONLY on open outer sides (zero overlap with marriage bridge!) */}
+      {!isHandTool && !dimmed && (
+        <>
+          {canAddParents && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickAddParents?.(person.id);
+              }}
+              title="Add parents"
+              aria-label={`Add parents for ${fullName}`}
+              className="quick-add-ghost absolute -top-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickAddChild?.(person.id);
+            }}
+            title="Add child"
+            aria-label={`Add child for ${fullName}`}
+            className="quick-add-ghost absolute -bottom-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30"
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
+
+          {ghostSide !== 'none' && (
+            <button
+              type="button"
+              onClick={handleSideQuickAdd}
+              title={canAddSpouse ? 'Add spouse' : 'Add sibling'}
+              aria-label={canAddSpouse ? `Add spouse for ${fullName}` : `Add sibling for ${fullName}`}
+              style={{
+                left: ghostSide === 'right' ? `${CARD_WIDTH + 18}px` : undefined,
+                right: ghostSide === 'left' ? `${CARD_WIDTH + 18}px` : undefined,
+                top: '14px',
+                width: '108px',
+                height: `${CARD_HEIGHT - 28}px`,
+              }}
+              className="quick-add-ghost absolute rounded-[18px] bg-white/80 backdrop-blur-[2px] border-[1.5px] border-dashed border-[#CFCFC8] hover:border-[#14532D]/60 hover:bg-[#F4F9F5]/95 text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer z-25"
+            >
+              <span className="w-8 h-8 rounded-full bg-[#F3F3EE] flex items-center justify-center">
+                <Plus className="w-4 h-4" />
+              </span>
+              <span className="text-[10.5px] font-medium">
+                {canAddSpouse ? 'Add spouse' : 'Add sibling'}
+              </span>
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
