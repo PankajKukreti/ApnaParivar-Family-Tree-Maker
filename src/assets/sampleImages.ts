@@ -99,6 +99,11 @@ export function getDefaultCoverForPerson(personId: string): string {
   return COVER_PRESETS[hashString(personId) % COVER_PRESETS.length].src;
 }
 
+/** Only the built-in example family gets sample scenery photos — never real families */
+export function isExampleFamilyPerson(personId: string): boolean {
+  return Boolean(SAMPLE_PORTRAITS_BY_ID[personId]);
+}
+
 export function getSampleGalleryForPerson(personId: string) {
   const start = hashString(personId) % DEFAULT_GALLERY_SCENES.length;
   return [

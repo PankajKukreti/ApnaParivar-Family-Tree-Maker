@@ -39,7 +39,7 @@ import {
   markCooldown,
   sanitizeText,
 } from '../utils/storage';
-import { getDefaultCoverForPerson, getSampleGalleryForPerson } from '../assets/sampleImages';
+import { getDefaultCoverForPerson, getSampleGalleryForPerson, isExampleFamilyPerson } from '../assets/sampleImages';
 import { AvatarCircle } from './AvatarCircle';
 
 interface MemberDrawerProps {
@@ -119,11 +119,14 @@ export function MemberDrawer({
   }, [personId]);
 
   const person = personId ? data.people[personId] : null;
-  const usingSampleGallery = Boolean(person && person.album.length === 0);
+  // Sample scenery photos only for the built-in example family; real families start with an empty album
+  const usingSampleGallery = Boolean(person && person.album.length === 0 && isExampleFamilyPerson(person.id));
   const galleryItems = person
     ? person.album.length > 0
       ? person.album
-      : getSampleGalleryForPerson(person.id)
+      : usingSampleGallery
+        ? getSampleGalleryForPerson(person.id)
+        : []
     : [];
 
   // Layered Escape + Arrow navigation inside full-screen Photo Lightbox
@@ -460,7 +463,7 @@ export function MemberDrawer({
               className="mt-4 w-full h-11 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              Download PDF
+              <span className="truncate">Download {person.name}&rsquo;s family PDF</span>
             </button>
 
             {/* 4. About / Family Note right under identity */}

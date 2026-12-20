@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { FamilyTreeData, Person } from '../types/family';
 import {
+  COMPACT_CARDS,
   SelectionContext,
   formatFullName,
   getChildrenIdsForPerson,
@@ -222,16 +223,23 @@ export function MobileTreeView({
             onClick={() => onSelectPerson(person.id)}
             className="flex-1 min-w-0 p-3 flex items-center gap-2.5 text-left cursor-pointer"
           >
-            <div className="relative shrink-0">
-              <AvatarCircle person={person} size={opts?.compact ? 'sm' : 'md'} />
-              {person.isLate && (
-                <span
-                  className="w-2.5 h-2.5 rounded-full bg-[#B95A5A] border-2 border-white absolute -top-0.5 -right-0.5"
-                  title="Late"
-                  aria-hidden="true"
-                />
-              )}
-            </div>
+            {/* Names only (big families): no photo circle, just the Late dot */}
+            {COMPACT_CARDS ? (
+              person.isLate && (
+                <span className="w-2 h-2 rounded-full bg-[#B95A5A] shrink-0" title="Late" aria-hidden="true" />
+              )
+            ) : (
+              <div className="relative shrink-0">
+                <AvatarCircle person={person} size={opts?.compact ? 'sm' : 'md'} />
+                {person.isLate && (
+                  <span
+                    className="w-2.5 h-2.5 rounded-full bg-[#B95A5A] border-2 border-white absolute -top-0.5 -right-0.5"
+                    title="Late"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+            )}
 
             <div className="min-w-0 flex-1">
               <p className="text-[14px] font-semibold text-[#1C1917] leading-snug break-words">
@@ -299,7 +307,7 @@ export function MobileTreeView({
                 className="w-full px-2.5 py-2 rounded-xl bg-[#F7F7F4] border border-[#EAE8E1] flex items-center gap-2 text-left cursor-pointer"
               >
                 <Heart className="w-3.5 h-3.5 text-[#8C8276] shrink-0" />
-                <AvatarCircle person={sp} size="xs" />
+                {!COMPACT_CARDS && <AvatarCircle person={sp} size="xs" />}
                 <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[#1C1917] truncate">
                   {formatFullName(sp)}
                   {sp.nickname && (

@@ -15,6 +15,22 @@ import {
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
 import { loadPreparedFor } from './storage';
 
+/** One family name everywhere: preview title, PDF heading and file name */
+export function getPdfTitle(data: FamilyTreeData, lineOfName: string | null): string {
+  const base = data.treeTitle || 'Family Tree';
+  return lineOfName ? `${base} — ${lineOfName}'s line` : base;
+}
+export function getPdfFilename(data: FamilyTreeData, lineOfName: string | null, paper: 'a4' | 'a3'): string {
+  const name = sanitizePdfFilename(getPdfTitle(data, lineOfName).replace(/'s line$/, 's line'));
+  return paper === 'a3' ? name.replace(/\.pdf$/, '-A3.pdf') : name;
+}
+/** Live app address (used for the header link and the QR code) */
+export function getAppUrl(): string {
+  return typeof window !== 'undefined' && window.location.origin.startsWith('http')
+    ? `${window.location.origin}${window.location.pathname}`
+    : 'https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/';
+}
+
 function sanitizePdfFilename(title: string): string {
   const clean = title
     .replace(/[^a-zA-Z0-9\s-]/g, '')
@@ -178,9 +194,7 @@ function buildEditorialRows(
   (rows as EditorialRow[] & { refById?: Record<string, string> }).refById = refById;
 
   const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
-  const pdfTitle = selectedPerson
-    ? `Family Archive · ${selectedPerson.name}`
-    : `${data.treeTitle || 'Family Tree'} Archive`;
+  const pdfTitle = getPdfTitle(data, selectedPerson ? selectedPerson.name : null);
 
   return { pdfTitle, rows, totalCount: includedIds.length };
 }
@@ -196,6 +210,19 @@ export async function downloadFamilyTreePdf(
   scope: 'full' | 'direct',
   paper: 'a4' | 'a3' = 'a4'
 ): Promise<{ filename: string; pageCount: number }> {
+  const built = await buildFamilyTreePdf(data, generations, selection, scope, paper);
+  built.doc.save(built.filename);
+  return { filename: built.filename, pageCount: built.pageCount };
+}
+
+/** Builds the PDF once; the preview, Download and Print all use this same file */
+export async function buildFamilyTreePdf(
+  data: FamilyTreeData,
+  generations: Record<string, number>,
+  selection: SelectionContext,
+  scope: 'full' | 'direct',
+  paper: 'a4' | 'a3' = 'a4'
+): Promise<{ doc: jsPDF; filename: string; pageCount: number }> {
   const { pdfTitle, rows, totalCount } = buildEditorialRows(data, generations, selection, scope);
   // Compact list (2 readable lines per person, no photo) for big families or "Names only" view
   const compact = COMPACT_CARDS || Object.keys(data.people).length >= BIG_FAMILY_SIZE;
@@ -232,20 +259,18 @@ export async function downloadFamilyTreePdf(
     })
   );
 
-  // Tiny scannable QR code pointing to the live interactive ApnaParivar app
-  let qrDataUrl: string | null = null;
+  // One QR code (on the last page) pointing to the live ApnaParivar app
+  const appUrl = getAppUrl();
+  const appUrlShort = appUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  let bigQrDataUrl: string | null = null;
   try {
-    const shareUrl =
-      typeof window !== 'undefined' && window.location.origin.startsWith('http')
-        ? `${window.location.origin}${window.location.pathname}`
-        : 'https://pankajkukreti.github.io/apnaparivar/';
-    qrDataUrl = await QRCode.toDataURL(shareUrl, {
+    bigQrDataUrl = await QRCode.toDataURL(appUrl, {
       margin: 0,
-      width: 120,
+      width: 480,
       color: { dark: '#1C1917', light: '#FFFFFF' },
     });
   } catch {
-    qrDataUrl = null;
+    bigQrDataUrl = null;
   }
 
   const doc = new jsPDF({
@@ -297,7 +322,7 @@ export async function downloadFamilyTreePdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(115, 110, 102);
-    doc.text(editionDate, pageW - marginX, 12.5, { align: 'right' });
+    doc.text(`${editionDate}  ·  ApnaParivar  ·  ${appUrlShort}`, pageW - marginX, 12.5, { align: 'right' });
 
     doc.setFont('times', 'bold');
     doc.setFontSize(20);
@@ -351,7 +376,7 @@ export async function downloadFamilyTreePdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(5.8);
       doc.setTextColor(87, 83, 78);
-      const blockRight = pageW - marginX - 58;
+      const blockRight = pageW - marginX;
       const lineH = 2.3;
       const startY = pageH - 2.6 - (preparedForLines.length - 1) * lineH;
       preparedForLines.forEach((ln, i) => {
@@ -363,13 +388,6 @@ export async function downloadFamilyTreePdf(
       doc.setTextColor(120, 116, 108);
     }
 
-    if (qrDataUrl) {
-      doc.addImage(qrDataUrl, 'PNG', pageW - marginX - 9, pageH - 10.6, 9, 9);
-      doc.setFontSize(6.6);
-      doc.text('Scan to open interactive tree', pageW - marginX - 11.5, pageH - 6, { align: 'right' });
-    } else {
-      doc.text('ApnaParivar: Family Tree Maker', pageW - marginX, pageH - 6, { align: 'right' });
-    }
   };
 
   // Pre-paginate sections into exact A4 slices (splits huge generations cleanly across pages!)
@@ -418,7 +436,7 @@ export async function downloadFamilyTreePdf(
 
   pages.forEach((chunks, pIdx) => {
     if (pIdx > 0) doc.addPage();
-    drawMasthead(pIdx + 1, totalPages);
+    drawMasthead(pIdx + 1, totalPages + 1);
 
     let cursorY = BODY_TOP;
 
@@ -626,7 +644,75 @@ export async function downloadFamilyTreePdf(
     drawFooter();
   });
 
-  const filename = sanitizePdfFilename(pdfTitle);
-  doc.save(filename);
-  return { filename, pageCount: totalPages };
+  // 12. Last page: how to make your own family tree (QR code, steps, quick answers)
+  doc.addPage();
+  drawMasthead(totalPages + 1, totalPages + 1);
+  {
+    const midX = pageW * 0.58;
+    let y = 46;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(20);
+    doc.setTextColor(28, 25, 23);
+    doc.text('Make your own family tree — free', marginX, y);
+    y += 12;
+    const steps = [
+      'Scan the code or open the link on any phone or laptop.',
+      'Add family members one by one, or import a spreadsheet.',
+      'Download or print your tree on A4 or big A3 paper.',
+    ];
+    steps.forEach((t, i) => {
+      doc.setFillColor(20, 83, 45);
+      doc.circle(marginX + 3.2, y - 1.4, 3.2, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(255, 255, 255);
+      doc.text(String(i + 1), marginX + 3.2, y - 0.2, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(11);
+      doc.setTextColor(28, 25, 23);
+      doc.text(t, marginX + 10, y);
+      y += 10;
+    });
+    y += 6;
+    doc.setFont('times', 'bold');
+    doc.setFontSize(13);
+    doc.text('Quick answers', marginX, y);
+    y += 8;
+    const faqs: Array<[string, string]> = [
+      ['Is it free?', 'Yes. No sign-up is needed to make, download or print a tree.'],
+      ['Where is my family data saved?', 'On your own device. You can also keep a copy in your own Google Sheet.'],
+      ['Can I print it big?', 'Yes. Choose A3 when downloading for fewer, bigger pages.'],
+    ];
+    faqs.forEach(([q, a]) => {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.setTextColor(28, 25, 23);
+      doc.text(q, marginX, y);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(87, 83, 78);
+      doc.text(truncateText(doc, a, midX - marginX - 10), marginX, y + 5);
+      y += 13;
+    });
+    // QR code on the right
+    if (bigQrDataUrl) {
+      const qrSize = 48;
+      const qx = midX + (pageW - marginX - midX - qrSize) / 2;
+      const qy = 44;
+      doc.addImage(bigQrDataUrl, 'PNG', qx, qy, qrSize, qrSize);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(28, 25, 23);
+      doc.text('ApnaParivar: Family Tree Maker', qx + qrSize / 2, qy + qrSize + 9, { align: 'center' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(87, 83, 78);
+      doc.text(appUrlShort, qx + qrSize / 2, qy + qrSize + 15, { align: 'center' });
+      doc.text('Made by Pankaj Kukreti', qx + qrSize / 2, qy + qrSize + 20, { align: 'center' });
+    }
+  }
+  drawFooter();
+
+  const filename = getPdfFilename(data, scope === 'direct' && selection.selectedId ? data.people[selection.selectedId]?.name || null : null, paper);
+  return { doc, filename, pageCount: totalPages + 1 };
 }

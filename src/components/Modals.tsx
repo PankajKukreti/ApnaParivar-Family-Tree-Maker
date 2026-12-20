@@ -26,7 +26,6 @@ import {
 } from '../types/family';
 import {
   SelectionContext,
-  buildPrintPages,
   findDuplicatePeople,
   formatFullName,
   getAvatarPalette,
@@ -39,7 +38,7 @@ import {
   guessLastName,
 } from '../utils/lineage';
 import { compressImageFile, sanitizeText } from '../utils/storage';
-import { downloadFamilyTreePdf } from '../utils/pdfExport';
+import { buildFamilyTreePdf, getPdfTitle } from '../utils/pdfExport';
 import { AvatarCircle } from './AvatarCircle';
 import { FeedbackSection } from './FeedbackSection';
 
@@ -1246,94 +1245,138 @@ interface PrintPreviewModalProps {
   generations: Record<string, number>;
   selection: SelectionContext;
   initialScope: 'full' | 'direct';
-  onPrintNow: (scope: 'full' | 'direct') => void;
-  onDownloadBackup: () => void;
   /** Save the tree as one picture (PNG) for WhatsApp */
   onSaveImage?: () => void;
   onClose: () => void;
 }
 
+/**
+ * Download / Print: the real PDF is built once and its pages are shown here,
+ * so the preview, the downloaded file and the printout are always the same.
+ */
 export function PrintPreviewModal({
   data,
   generations,
   selection,
   initialScope,
-  onPrintNow,
-  onDownloadBackup,
   onSaveImage,
   onClose,
 }: PrintPreviewModalProps) {
-  const [paper, setPaper] = useState<'a4' | 'a3'>('a4');
   const [scope, setScope] = useState<'full' | 'direct'>(
     initialScope === 'direct' && selection.selectedId ? 'direct' : 'full'
   );
-  const [pdfMessage, setPdfMessage] = useState<string | null>(null);
-  const [pdfBusy, setPdfBusy] = useState(false);
+  const [paper, setPaper] = useState<'a4' | 'a3'>('a4');
+  const [pageImages, setPageImages] = useState<string[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+  const [built, setBuilt] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(null);
 
-  const { pdfTitle, pages } = useMemo(
-    () => buildPrintPages(data, generations, selection, scope),
-    [data, generations, selection, scope]
-  );
+  const lineName =
+    scope === 'direct' && selection.selectedId ? data.people[selection.selectedId]?.name || null : null;
+  const title = getPdfTitle(data, lineName);
 
-  const totalCount =
-    scope === 'direct' && selection.selectedId
-      ? selection.highlightedPersonIds.size
-      : Object.keys(data.people).length;
-  const editionDate = useMemo(
-    () =>
-      new Date().toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-    []
-  );
+  useEffect(() => {
+    let cancelled = false;
+    setBusy(true);
+    setMessage(null);
+    setBuilt(null);
+    (async () => {
+      try {
+        const { doc, filename, pageCount } = await buildFamilyTreePdf(data, generations, selection, scope, paper);
+        const blob = doc.output('blob') as Blob;
+        if (cancelled) return;
+        setBuilt({ blob, filename, pageCount });
+        // Show the real pages (the viewer library loads only when this window opens)
+        const pdfjs = await import('pdfjs-dist');
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const pdf = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+        const imgs: string[] = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: 1.6 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          await page.render({ canvasContext: ctx, viewport }).promise;
+          imgs.push(canvas.toDataURL('image/jpeg', 0.86));
+          if (cancelled) return;
+        }
+        if (!cancelled) setPageImages(imgs);
+      } catch {
+        if (!cancelled) setMessage('Could not show the preview right now. Download still works.');
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [data, generations, selection, scope, paper]);
 
-  const handleDownloadPdf = async () => {
-    setPdfBusy(true);
-    try {
-      const { filename, pageCount } = await downloadFamilyTreePdf(data, generations, selection, scope, paper);
-      setPdfMessage(`Saved ${filename} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'})`);
-      window.setTimeout(() => setPdfMessage(null), 4000);
-    } catch {
-      setPdfMessage('Could not create the PDF right now. Please try Print instead.');
-    } finally {
-      setPdfBusy(false);
-    }
+  const handleDownload = () => {
+    if (!built) return;
+    const url = URL.createObjectURL(built.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = built.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setMessage(`Saved ${built.filename} (${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'})`);
   };
 
+  const handlePrint = () => {
+    if (!built) return;
+    const url = URL.createObjectURL(built.blob);
+    // Phones print from their own PDF viewer; laptops print straight from here
+    if (window.innerWidth < 768) {
+      window.open(url, '_blank');
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.src = url;
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        window.open(url, '_blank');
+      }
+      window.setTimeout(() => {
+        frame.remove();
+        URL.revokeObjectURL(url);
+      }, 60000);
+    };
+    document.body.appendChild(frame);
+  };
+
+  const chip = (active: boolean) =>
+    `min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
+      active ? 'bg-[#1C1917] text-white border-[#1C1917]' : 'bg-[#F7F7F5] text-[#1C1917] border-[#E5E5E0]'
+    }`;
+
   return (
-    <ModalFrame title="Print & Download PDF" maxWidthClass="max-w-5xl" onClose={onClose}>
-      <div className="space-y-4">
+    <ModalFrame title={`${title} — Download / Print`} maxWidthClass="max-w-5xl" onClose={onClose}>
+      {/* Toolbar stays in place; only the pages scroll underneath */}
+      <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E5E0]">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setScope('full')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                scope === 'full'
-                  ? 'bg-[#1C1917] text-white border-[#1C1917]'
-                  : 'bg-[#F7F7F5] text-[#1C1917] border-[#E5E5E0]'
-              }`}
-            >
+            <button type="button" onClick={() => setScope('full')} className={chip(scope === 'full')}>
               Full Tree
             </button>
             {selection.selectedId && (
-              <button
-                type="button"
-                onClick={() => setScope('direct')}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                  scope === 'direct'
-                    ? 'bg-[#14532D] text-white border-[#14532D]'
-                    : 'bg-[#F7F7F5] text-[#1C1917] border-[#E5E5E0]'
-                }`}
-              >
+              <button type="button" onClick={() => setScope('direct')} className={chip(scope === 'direct')}>
                 Only This Line
               </button>
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Paper size" className="flex items-center rounded-xl border border-[#E5E5E0] p-0.5 text-xs font-medium">
               {(['a4', 'a3'] as const).map((sz) => (
                 <button
@@ -1350,153 +1393,60 @@ export function PrintPreviewModal({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             {onSaveImage && (
               <button
                 type="button"
                 onClick={onSaveImage}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium cursor-pointer"
               >
                 Save as image
               </button>
             )}
             <button
               type="button"
-              onClick={() => onPrintNow(scope)}
-              className="hidden md:inline-flex min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium items-center gap-1.5 cursor-pointer"
+              onClick={handlePrint}
+              disabled={!built}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               Print
             </button>
             <button
               type="button"
-              onClick={handleDownloadPdf}
-              disabled={pdfBusy}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              onClick={handleDownload}
+              disabled={!built}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              {pdfBusy ? 'Creating PDF...' : `Download PDF (${paper.toUpperCase()})`}
+              Download PDF
             </button>
           </div>
         </div>
 
-        {pdfMessage && (
-          <p className="text-xs text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">
-            {pdfMessage}
-          </p>
+        <p className="text-[11px] text-[#66635E]">
+          {built
+            ? `${built.filename} · ${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'} · ${paper.toUpperCase()}`
+            : 'Preparing pages…'}
+        </p>
+
+        {message && (
+          <p className="text-xs text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">{message}</p>
         )}
 
-        {/* Calm newspaper editorial on-screen preview */}
-        <div className="space-y-4">
-          {pages.map((page) => (
-            <div
-              key={page.pageNumber}
-              className="border border-[#DFDDD6] rounded-xl bg-white p-6 shadow-xs space-y-4"
-            >
-              <div className="border-b-2 border-[#1C1917] pb-2">
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-[#78746C] mb-1">
-                  <span>
-                    {scope === 'direct'
-                      ? 'Family Archive · Direct Line Edition'
-                      : 'Family Archive · Complete Edition'}
-                  </span>
-                  <span>{editionDate}</span>
-                </div>
-                <div className="flex items-baseline justify-between gap-3 border-b border-[#1C1917] pb-1.5">
-                  <h3 className="font-display text-2xl font-semibold text-[#1C1917]">{pdfTitle}</h3>
-                  <span className="text-xs font-medium text-[#57534E] tabular-nums shrink-0">
-                    Page {page.pageNumber} of {page.totalPages}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-5">
-                {page.rows.map((row) => (
-                  <div key={`${page.pageNumber}_${row.gen}`} className="space-y-2.5">
-                    <div className="flex items-baseline justify-between border-b border-[#CFCBC2] pb-1">
-                      <span
-                        className={`font-display text-xs font-bold uppercase tracking-[0.08em] ${
-                          row.isSelfRow ? 'text-[#14532D]' : 'text-[#1C1917]'
-                        }`}
-                      >
-                        {row.ordinalLabel} · {row.label}
-                      </span>
-                      {row.isSelfRow && (
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#3D6B50]">
-                          Selected Generation
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2">
-                      {row.people.map((p, pIdx) => {
-                        const kids = getChildrenIdsForPerson(data, p.id).length;
-                        const spouseSummary = getSpouseSummary(data, p.id);
-                        const parentIds = getParentIds(data, p.id);
-                        const parentNames = parentIds
-                          .map((pid) => data.people[pid]?.name)
-                          .filter(Boolean);
-                        const relWord = p.gender === 'female' ? 'Daughter of' : p.gender === 'male' ? 'Son of' : 'Child of';
-                        const isSelf = p.id === selection.selectedId;
-                        const prefix = [p.isLate ? 'LATE' : '', p.title ? p.title.toUpperCase() : '']
-                          .filter(Boolean)
-                          .join(' · ');
-                        return (
-                          <div
-                            key={p.id}
-                            className={`flex items-center gap-2.5 py-2 border-b border-[#E5E3DD] ${
-                              isSelf ? 'bg-[#F2F7F3] px-2 border-l-2 border-l-[#14532D]' : ''
-                            }`}
-                          >
-                            <AvatarCircle person={p} size="sm" />
-                            <div className="min-w-0">
-                              {prefix && (
-                                <p
-                                  className={`text-[9px] font-bold uppercase tracking-[0.08em] ${
-                                    p.isLate ? 'text-[#994B4B]' : 'text-[#78746C]'
-                                  }`}
-                                >
-                                  {prefix}
-                                </p>
-                              )}
-                              <p className="font-display text-[14px] font-semibold leading-tight text-[#1C1917] truncate">
-                                {p.name}
-                                {p.nickname ? (
-                                  <span className="font-sans text-[11px] font-normal text-[#78746C] ml-1">
-                                    ({p.nickname})
-                                  </span>
-                                ) : null}
-                              </p>
-                              {parentNames.length > 0 && (
-                                <p className="text-[10px] font-semibold text-[#14532D] truncate">
-                                  {relWord} {parentNames.join(' & ')}
-                                </p>
-                              )}
-                              {spouseSummary && (
-                                <p className="text-[10.5px] text-[#44403C] truncate">
-                                  {spouseSummary}
-                                </p>
-                              )}
-                              <p className="text-[10px] text-[#78746C] tabular-nums truncate">
-                                {MARITAL_LABELS[p.maritalStatus]}
-                                {p.hometown ? ` · ${p.hometown}` : ''}
-                                {kids > 0 ? ` · ${kids} ${kids === 1 ? 'child' : 'children'}` : ''}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-[#DFDDD6] flex items-center justify-between text-[10px] text-[#78746C]">
-                <span>
-                  Edition {editionDate} · {totalCount} Members
-                </span>
-                <span>Family Tree</span>
-              </div>
-            </div>
+        <div className="max-h-[68vh] overflow-y-auto rounded-xl bg-[#F4F3EF] p-3 space-y-3">
+          {busy && pageImages.length === 0 && (
+            <p className="py-16 text-center text-xs text-[#66635E]">Preparing pages…</p>
+          )}
+          {pageImages.map((src, i) => (
+            <img
+              key={i}
+              src={src}
+              alt={`Page ${i + 1} of ${pageImages.length}`}
+              className="w-full rounded-lg bg-white shadow-sm border border-[#E5E3DD]"
+            />
           ))}
         </div>
       </div>
@@ -1504,7 +1454,6 @@ export function PrintPreviewModal({
   );
 }
 
-/* ---------- 6. Family Notes Inbox ---------- */
 interface SuggestionsModalProps {
   suggestions: Suggestion[];
   onApprove: (id: string) => void;

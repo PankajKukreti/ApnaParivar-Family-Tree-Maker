@@ -38,7 +38,6 @@ import {
 } from './types/family';
 import { SAMPLE_FAMILY_DATA } from './data/sampleFamily';
 import {
-  buildPrintPages,
   composeTreeTitle,
   computeBranchThemes,
   computeGenerations,
@@ -90,14 +89,12 @@ import {
   PrintPreviewModal,
   SuggestionsModal,
 } from './components/Modals';
-import { PrintView } from './components/PrintView';
 import { GuidePage } from './components/GuidePage';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { AvatarCircle } from './components/AvatarCircle';
 import { SpreadsheetImportModal } from './components/SpreadsheetImportModal';
 import { ApnaParivarLogo } from './components/ApnaParivarLogo';
 import { GoogleSheetsModal } from './components/GoogleSheetsModal';
-import { DownloadConfirmModal } from './components/DownloadConfirmModal';
 import { QuickAddFromSearchModal, QuickConnectionMode } from './components/QuickAddFromSearchModal';
 import { FamilyToolsModal } from './components/FamilyToolsModal';
 import {
@@ -113,6 +110,8 @@ import { MobileTreeView } from './components/MobileTreeView';
 import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
+/** Bump with every release so everyone can see which version is live (shown at the bottom of Settings) */
+const APP_VERSION = 'v6 · 20 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -123,7 +122,6 @@ type ActiveModal =
   | { type: 'addSpouse'; personId: string; draft?: Record<string, unknown> }
   | { type: 'addChildren'; personId: string; draft?: Record<string, unknown> }
   | { type: 'printPreview'; scope: 'full' | 'direct' }
-  | { type: 'downloadConfirm' }
   | { type: 'googleSheets' }
   | { type: 'quickAddSearch'; initialName: string }
   | { type: 'familyTools'; tab: 'relationship' | 'dates' }
@@ -143,12 +141,10 @@ export default function App() {
   const [directLineOnly, setDirectLineOnly] = useState(false);
   // The whole tree is always open (compact wrapped rows keep big families small)
   const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => new Set());
-  const isBigFamily = Object.keys(data.people).length >= BIG_FAMILY_SIZE;
-  // "Names only" compact chips: big families start with it on; the person's own choice is remembered
+  // "Names only" compact chips: on by default for big families; the person's own choice is remembered
   const [namesOnlyChoice, setNamesOnlyChoice] = useState<boolean | null>(() => loadNamesOnly());
-  const namesOnly = namesOnlyChoice ?? isBigFamily;
-  setCompactCards(namesOnly);
   const [preparedFor, setPreparedFor] = useState<string>(() => loadPreparedFor());
+  const [showBackupReminder, setShowBackupReminder] = useState(false);
   const [tool, setTool] = useState<CanvasTool>('select');
   const [showGuide, setShowGuide] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -171,7 +167,6 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModal>({ type: 'none' });
-  const [printScope, setPrintScope] = useState<'full' | 'direct'>('full');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number } | null>(null);
@@ -365,6 +360,11 @@ export default function App() {
   }, [future, data, showNotice]);
 
   const generations = useMemo(() => computeGenerations(data), [data]);
+  const isBigFamily =
+    Object.keys(data.people).length >= BIG_FAMILY_SIZE ||
+    Math.max(0, ...Object.values(generations)) > 4;
+  const namesOnly = namesOnlyChoice ?? isBigFamily;
+  setCompactCards(namesOnly);
   const branchThemes = useMemo(
     () => computeBranchThemes(data, generations),
     [data, generations]
@@ -567,28 +567,8 @@ export default function App() {
     };
   }, [focusPerson]);
 
-  // Synchronous print call (no 120ms delay that browsers block!)
-  const triggerPrintNow = useCallback(
-    (scope: 'full' | 'direct') => {
-      setPrintScope(scope);
-      const { pdfTitle } = buildPrintPages(data, generations, selection, scope);
-      const prevTitle = document.title;
-      document.title = pdfTitle;
-
-      const restoreTitle = () => {
-        document.title = prevTitle || DEFAULT_DOC_TITLE;
-        window.removeEventListener('afterprint', restoreTitle);
-      };
-      window.addEventListener('afterprint', restoreTitle);
-      window.print();
-      window.setTimeout(restoreTitle, 1800);
-    },
-    [data, generations, selection]
-  );
-
   const openPrintPreview = useCallback(
     (scope: 'full' | 'direct') => {
-      setPrintScope(scope);
       setActiveModal({ type: 'printPreview', scope });
     },
     []
@@ -1019,6 +999,8 @@ export default function App() {
     setPast((h) => [...h.slice(-24), data]);
     setFuture([]);
     setData(nextTree);
+    // Big family imported: remind once to keep a backup (the tree lives only in this browser)
+    if (Object.keys(nextTree.people).length >= BIG_FAMILY_SIZE) setShowBackupReminder(true);
     setCollapsedUnionIds(new Set());
     focusPerson(null);
     setSaveError(null);
@@ -1217,11 +1199,7 @@ export default function App() {
               onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
               onToggleCollapse={toggleCollapse}
               onOpenGuide={() => setShowGuide(true)}
-              namesOnly={namesOnly}
-              onToggleNamesOnly={() => {
-                saveNamesOnly(!namesOnly);
-                setNamesOnlyChoice(!namesOnly);
-              }}
+              onOpenQuickStart={() => setShowQuickStart(true)}
               onRenameSubtitle={(text) => {
                 const clean = sanitizeText(text, 120);
                 if (clean === (dataRef.current.treeSubtitle || '')) return;
@@ -1885,6 +1863,26 @@ export default function App() {
                     </div>
                   )}
 
+                  {isEditMode && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        uploadInputRef.current?.click();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F0E8] cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-[#1C1917] flex items-center gap-2.5">
+                        <Upload className="w-4 h-4 text-[#44403C]" />
+                        Restore Saved Copy
+                      </span>
+                      <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
+                        Only for a backup file downloaded from this app.
+                      </span>
+                    </button>
+                  )}
+
                   <hr className="border-[#E5E5E0] my-1" />
 
                   <button
@@ -1920,24 +1918,6 @@ export default function App() {
                         role="menuitem"
                         onClick={() => {
                           setSettingsOpen(false);
-                          uploadInputRef.current?.click();
-                        }}
-                        className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F0E8] cursor-pointer"
-                      >
-                        <span className="text-xs font-medium text-[#1C1917] flex items-center gap-2.5">
-                          <Upload className="w-4 h-4 text-[#44403C]" />
-                          Restore Saved Copy
-                        </span>
-                        <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
-                          Only for a backup file downloaded from this app.
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setSettingsOpen(false);
                           setActiveModal({ type: 'suggestions' });
                         }}
                         className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center justify-between gap-2 cursor-pointer"
@@ -1955,33 +1935,34 @@ export default function App() {
                     </>
                   )}
 
-                  <hr className="border-[#E5E5E0] my-1" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setShowQuickStart(true);
-                    }}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4 text-[#44403C]" />
-                    Quick Start Guide
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setShowGuide(true);
-                    }}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <HelpCircle className="w-4 h-4 text-[#44403C]" />
-                    How It Works &amp; FAQ
-                  </button>
+                  {/* Card style: photo cards or compact name chips */}
+                  <div className="px-3 py-2 space-y-1.5">
+                    <span className="block text-xs font-medium text-[#1C1917]">Card style</span>
+                    <div role="group" aria-label="Card style" className="grid grid-cols-2 rounded-full border border-[#E5E5E0] p-0.5 text-[11px] font-medium whitespace-nowrap">
+                      <button
+                        type="button"
+                        aria-pressed={!namesOnly}
+                        onClick={() => {
+                          saveNamesOnly(false);
+                          setNamesOnlyChoice(false);
+                        }}
+                        className={`min-h-[30px] px-2.5 rounded-full cursor-pointer ${!namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'}`}
+                      >
+                        With photos
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={namesOnly}
+                        onClick={() => {
+                          saveNamesOnly(true);
+                          setNamesOnlyChoice(true);
+                        }}
+                        className={`min-h-[30px] px-2.5 rounded-full cursor-pointer ${namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'}`}
+                      >
+                        Names only
+                      </button>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
@@ -2094,10 +2075,42 @@ export default function App() {
                       )}
                     </>
                   )}
+                  <p className="px-3 pt-2 pb-1 text-[10.5px] text-[#A8A29E] tabular-nums select-text">
+                    ApnaParivar {APP_VERSION}
+                  </p>
                 </div>
               )}
             </div>
           </header>
+
+          {/* One-time backup reminder after a big import */}
+          {showBackupReminder && (
+            <div className="no-print fixed top-20 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,460px)] floating-pill rounded-2xl px-4 py-3 shadow-lg flex flex-wrap items-center gap-3">
+              <p className="flex-1 min-w-[200px] text-xs text-[#1C1917] leading-snug">
+                This tree is saved only in this browser. Keep a backup copy so it is never lost.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportTreeJson(data);
+                    setShowBackupReminder(false);
+                    showNotice('Backup copy saved');
+                  }}
+                  className="h-9 px-3.5 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Save backup copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBackupReminder(false)}
+                  className="h-9 px-3 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Bottom-Center Floating Tool Dock — Desktop only (mobile scrolls vertically!) */}
           <div className="no-print hidden md:flex fixed bottom-4 left-1/2 -translate-x-1/2 z-30 items-center gap-2 select-none">
@@ -2207,16 +2220,8 @@ export default function App() {
             onClose={() => focusPerson(null)}
             onJumpToPerson={(id) => focusPerson(id)}
             onDownloadPersonTree={(id) => {
-              const personSelection = computeSelectionContext(data, id, generations);
               focusPerson(id);
-              showNotice('Creating PDF...');
-              void downloadFamilyTreePdf(data, generations, personSelection, 'direct')
-                .then(({ filename, pageCount }) => {
-                  showNotice(`PDF saved (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}): ${filename}`);
-                })
-                .catch(() => {
-                  showNotice('Could not create PDF right now');
-                });
+              openPrintPreview('direct');
             }}
             onQuickUpdatePhoto={handleQuickUpdatePhoto}
             onQuickUpdateCover={handleQuickUpdateCover}
@@ -2302,15 +2307,10 @@ export default function App() {
           generations={generations}
           selection={selection}
           initialScope={activeModal.scope}
-          onPrintNow={triggerPrintNow}
           onSaveImage={async () => {
             showNotice('Preparing image for sharing...');
             await downloadFamilyTreePng(data, layout);
             showNotice('Image saved — ready to share on WhatsApp!');
-          }}
-          onDownloadBackup={() => {
-            exportTreeJson(data);
-            showNotice('Saved copy downloaded');
           }}
           onClose={() => setActiveModal({ type: 'none' })}
         />
@@ -2325,28 +2325,6 @@ export default function App() {
         />
       )}
 
-      {activeModal.type === 'downloadConfirm' && (
-        <DownloadConfirmModal
-          treeTitle={data.treeTitle}
-          selectedPersonName={selectedId && data.people[selectedId] ? formatFullName(data.people[selectedId]) : null}
-          onDownloadPdf={async (scope) => {
-            showNotice('Creating PDF...');
-            try {
-              const { filename, pageCount } = await downloadFamilyTreePdf(data, generations, selection, scope);
-              showNotice(`PDF saved (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}): ${filename}`);
-            } catch {
-              showNotice('Could not create PDF right now');
-            }
-          }}
-          onPreviewPdf={(scope) => openPrintPreview(scope)}
-          onChoosePng={async () => {
-            showNotice('Preparing image for sharing...');
-            await downloadFamilyTreePng(data, layout);
-            showNotice('Image saved — ready to share on WhatsApp!');
-          }}
-          onClose={() => setActiveModal({ type: 'none' })}
-        />
-      )}
 
       {activeModal.type === 'googleSheets' && (
         <GoogleSheetsModal
@@ -2427,13 +2405,6 @@ export default function App() {
       )}
 
       {/* Hidden Multi-Page Vector Staircase Print Output */}
-      <PrintView
-        data={data}
-        generations={generations}
-        selection={selection}
-        scope={printScope}
-      />
-
       {/* Slide-out Left Menu Drawer for Mobile (< 768px) */}
       <MobileMenuDrawer
         open={mobileMenuOpen}

@@ -160,9 +160,11 @@ export function MemberCard({
               }}
               title="Add parents"
               aria-label={`Add parents for ${fullName}`}
-              className="quick-add-ghost absolute -top-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30"
+              className={`quick-add-ghost absolute left-1/2 -translate-x-1/2 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30 ${
+                COMPACT_CARDS ? '-top-3 w-6 h-6' : '-top-3.5 w-7 h-7'
+              }`}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className={COMPACT_CARDS ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
             </button>
           )}
 
@@ -174,9 +176,11 @@ export function MemberCard({
             }}
             title="Add child"
             aria-label={`Add child for ${fullName}`}
-            className="quick-add-ghost absolute -bottom-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30"
+            className={`quick-add-ghost absolute left-1/2 -translate-x-1/2 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30 ${
+              COMPACT_CARDS ? '-bottom-3 w-6 h-6' : '-bottom-3.5 w-7 h-7'
+            }`}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className={COMPACT_CARDS ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
           </button>
 
           {ghostSide !== 'none' && (
@@ -186,11 +190,11 @@ export function MemberCard({
               title={canAddSpouse ? 'Add spouse' : 'Add sibling'}
               aria-label={canAddSpouse ? `Add spouse for ${fullName}` : `Add sibling for ${fullName}`}
               style={{
-                left: ghostSide === 'right' ? `${CARD_WIDTH + 18}px` : undefined,
-                right: ghostSide === 'left' ? `${CARD_WIDTH + 18}px` : undefined,
-                top: '14px',
-                width: '108px',
-                height: `${CARD_HEIGHT - 28}px`,
+                left: ghostSide === 'right' ? `${CARD_WIDTH + (COMPACT_CARDS ? 8 : 18)}px` : undefined,
+                right: ghostSide === 'left' ? `${CARD_WIDTH + (COMPACT_CARDS ? 8 : 18)}px` : undefined,
+                top: COMPACT_CARDS ? '6px' : '14px',
+                width: COMPACT_CARDS ? '84px' : '108px',
+                height: `${CARD_HEIGHT - (COMPACT_CARDS ? 12 : 28)}px`,
               }}
               className="quick-add-ghost absolute rounded-[18px] bg-white/80 backdrop-blur-[2px] border-[1.5px] border-dashed border-[#CFCFC8] hover:border-[#14532D]/60 hover:bg-[#F4F9F5]/95 text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer z-25"
             >

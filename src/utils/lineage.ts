@@ -14,11 +14,11 @@ export let COMPACT_CARDS = false;
 /** "Names only" view: smaller cards without photos so big families take less space */
 export function setCompactCards(on: boolean): void {
   COMPACT_CARDS = on;
-  CARD_WIDTH = on ? 100 : 148;
+  CARD_WIDTH = on ? 112 : 148;
   CARD_HEIGHT = on ? 56 : 152;
   GEN_ROW_HEIGHT = on ? 104 : 226;
   SPOUSE_GAP = on ? 10 : 22;
-  PREV_SPOUSE_EXTRA_GAP = on ? 10 : 22;
+  PREV_SPOUSE_EXTRA_GAP = on ? 30 : 22; // room for the "Prev / 2nd" labels and +
   SIBLING_GAP = on ? 12 : 32;
   COUPLE_PAD = on ? 4 : 8;
 }
@@ -966,7 +966,109 @@ export function computeTreeLayout(
     return total;
   }
 
+  // ---- Tuck-in spacing (big families): after a family's children are placed, each brother/sister block
+  // slides left until it nearly touches the one before it on any row, then the parents re-centre ----
+  const placeStack: string[][] = [];
+  const subtreeMembers: Record<string, string[]> = {};
+  const childUnitsOf: Record<string, string[][]> = {};
+  interface ConnMeta {
+    unionId: string;
+    childId: string;
+    kind: 'inline' | 'wrap';
+    busY?: number;
+    rowMid?: number;
+    spineOff?: number;
+  }
+  const connMeta: ConnMeta[] = [];
+  const bigTreeLayout = Object.keys(data.people).length >= BIG_FAMILY_SIZE;
+
+  function shiftPeople(ids: string[], dx: number): void {
+    if (!dx) return;
+    const set = new Set(ids);
+    for (const id of ids) if (positions[id]) positions[id].x += dx;
+    for (const c of capsules) if (c.memberIds.some((m) => set.has(m))) c.x += dx;
+    for (const b of bridges) {
+      if (set.has(b.primaryParentId)) {
+        b.x1 += dx;
+        b.x2 += dx;
+        b.midX += dx;
+      }
+    }
+  }
+  function rectsOf(ids: string[]) {
+    return ids
+      .filter((id) => positions[id])
+      .map((id) => ({ x: positions[id].x, y: positions[id].y, w: CARD_WIDTH, h: CARD_HEIGHT }));
+  }
+  function tuckInChildren(anchorId: string): void {
+    const units = childUnitsOf[anchorId];
+    if (!units || units.length < 2) return;
+    const unitIds = units.map((u) => u.flatMap((cid) => subtreeMembers[cid] || [cid]));
+    // Keep room for lines: wrapped rows get their side line, and every chip keeps the gap below it
+    // (where lines to its children run) clear of neighbouring families
+    const unitRects = (i: number) => {
+      const r = rectsOf(unitIds[i]);
+      if (units[i].length > 1 && r.length) {
+        const minX = Math.min(...r.map((q) => q.x));
+        const minY = Math.min(...r.map((q) => q.y));
+        const maxY = Math.max(...r.map((q) => q.y + q.h));
+        r.push({ x: minX - WRAP_SPINE_PAD, y: minY - (GEN_ROW_HEIGHT - CARD_HEIGHT), w: WRAP_SPINE_PAD, h: maxY - minY + (GEN_ROW_HEIGHT - CARD_HEIGHT) });
+      }
+      // Line band between each parent row and its children (horizontal connecting lines run here)
+      for (const id of unitIds[i]) {
+        const kidUnits = childUnitsOf[id];
+        if (!kidUnits || !positions[id]) continue;
+        const kids = kidUnits.flat().filter((k) => positions[k]);
+        if (!kids.length) continue;
+        const rowXs = getRowMembers(id).members.filter((m) => positions[m]).map((m) => positions[m].x);
+        const kidXs = kids.map((k) => positions[k].x);
+        const xs = [...rowXs, ...kidXs];
+        const bandTop = positions[id].y + CARD_HEIGHT;
+        const bandBottom = Math.min(...kids.map((k) => positions[k].y));
+        if (bandBottom > bandTop) {
+          r.push({ x: Math.min(...xs), y: bandTop, w: Math.max(...xs) + CARD_WIDTH - Math.min(...xs), h: bandBottom - bandTop });
+        }
+      }
+      return r;
+    };
+    const vClear = GEN_ROW_HEIGHT - CARD_HEIGHT;
+    const placed = unitRects(0);
+    for (let i = 1; i < unitIds.length; i++) {
+      const mine = unitRects(i);
+      let allowed = Infinity;
+      for (const a of placed) {
+        for (const b of mine) {
+          if (a.y < b.y + b.h + vClear && b.y < a.y + a.h + vClear) {
+            allowed = Math.min(allowed, b.x - (a.x + a.w) - SIBLING_GAP);
+          }
+        }
+      }
+      if (allowed !== Infinity && Math.abs(allowed) > 0.5) shiftPeople(unitIds[i], -allowed);
+      placed.push(...unitRects(i));
+    }
+    // Re-centre the parents' row over their children's top row
+    const row = getRowMembers(anchorId).members.filter((m) => positions[m]);
+    if (row.length === 0) return;
+    const topY = Math.min(...unitIds.flatMap((ids) => rectsOf(ids).map((r) => r.y)));
+    const top = unitIds.flatMap((ids) => rectsOf(ids)).filter((r) => r.y === topY);
+    if (top.length === 0) return;
+    const childCenter = (Math.min(...top.map((r) => r.x)) + Math.max(...top.map((r) => r.x + r.w))) / 2;
+    const rowXs = row.map((m) => positions[m].x);
+    const rowCenter = (Math.min(...rowXs) + Math.max(...rowXs) + CARD_WIDTH) / 2;
+    shiftPeople(row, childCenter - rowCenter);
+  }
+
   function placeSubtree(anchorId: string, leftX: number, topY: number, gen: number): void {
+    if (placedPeople.has(anchorId)) return;
+    const list: string[] = [];
+    placeStack.push(list);
+    placeSubtreeInner(anchorId, leftX, topY, gen);
+    placeStack.pop();
+    subtreeMembers[anchorId] = list;
+    if (bigTreeLayout) tuckInChildren(anchorId);
+  }
+
+  function placeSubtreeInner(anchorId: string, leftX: number, topY: number, gen: number): void {
     if (placedPeople.has(anchorId)) return;
     const totalW = measureSubtree(anchorId);
     const { members, unions } = getRowMembers(anchorId);
@@ -983,6 +1085,7 @@ export function computeTreeLayout(
     members.forEach((mid, idx) => {
       if (!placedPeople.has(mid)) {
         placedPeople.add(mid);
+        for (const list of placeStack) list.push(mid);
         positions[mid] = {
           personId: mid,
           x: cursorRowX,
@@ -1097,6 +1200,8 @@ export function computeTreeLayout(
 
     let cursorX = leftX + (totalW - childrenBlockW) / 2;
     const childTopY = topY + GEN_ROW_HEIGHT;
+    const units: string[][] = [];
+    childUnitsOf[anchorId] = units;
 
     childGroups.forEach((g, gi) => {
       const bridge = bridgeMap[g.union.id];
@@ -1104,17 +1209,8 @@ export function computeTreeLayout(
       pl.inline.forEach((cid, ki) => {
         const subW = measureSubtree(cid);
         placeSubtree(cid, cursorX, childTopY, gen + 1);
-        const childPos = positions[cid];
-        if (childPos && bridge) {
-          connectors.push({
-            unionId: g.union.id,
-            childId: cid,
-            fromX: bridge.midX,
-            fromY: bridge.anchorBottomY,
-            toX: childPos.x + CARD_WIDTH / 2,
-            toY: childPos.y - 2,
-          });
-        }
+        units.push([cid]);
+        if (positions[cid] && bridge) connMeta.push({ unionId: g.union.id, childId: cid, kind: 'inline' });
         cursorX += subW + (ki < pl.inline.length - 1 ? SIBLING_GAP : 0);
       });
 
@@ -1122,12 +1218,15 @@ export function computeTreeLayout(
         if (pl.inline.length) cursorX += SIBLING_GAP;
         const blockLeft = cursorX;
         const spineX = blockLeft + 5;
+        const blockUnit: string[] = [];
+        units.push(blockUnit);
         let rowY = childTopY;
         pl.rows.forEach((row, ri) => {
           let x = blockLeft + WRAP_SPINE_PAD;
           row.forEach((cid, ci) => {
             const subW = measureSubtree(cid);
             placeSubtree(cid, x, rowY, gen + 1);
+            blockUnit.push(cid);
             const memberXs = getRowMembers(cid)
               .members.map((m) => positions[m]?.x)
               .filter((v): v is number => typeof v === 'number');
@@ -1135,20 +1234,13 @@ export function computeTreeLayout(
             if (bridge) {
               const busY = (bridge.anchorBottomY + childTopY) / 2;
               const rowMid = rowY + CARD_HEIGHT / 2;
-              connectors.push({
+              connMeta.push({
                 unionId: g.union.id,
                 childId: cid,
-                fromX: bridge.midX,
-                fromY: bridge.anchorBottomY,
-                toX: entryX - 2,
-                toY: rowMid,
-                points: [
-                  [bridge.midX, bridge.anchorBottomY],
-                  [bridge.midX, busY],
-                  [spineX, busY],
-                  [spineX, rowMid],
-                  [entryX - 2, rowMid],
-                ],
+                kind: 'wrap',
+                busY,
+                rowMid,
+                spineOff: entryX - spineX,
               });
             }
             x += subW + (ci < row.length - 1 ? SIBLING_GAP : 0);
@@ -1176,6 +1268,54 @@ export function computeTreeLayout(
     const subW = measureSubtree(anchorId);
     placeSubtree(anchorId, rootCursorX, startY, g);
     rootCursorX += subW + 72;
+  }
+
+  if (bigTreeLayout) {
+    const allIds = Object.keys(positions);
+    if (allIds.length) {
+      const minX = Math.min(...allIds.map((id) => positions[id].x));
+      shiftPeople(allIds, CANVAS_PAD_X - minX);
+    }
+  }
+
+  // Connector lines are drawn from the final card positions
+  const bridgeByUnion: Record<string, MarriageBridge> = {};
+  for (const b of bridges) bridgeByUnion[b.unionId] = b;
+  for (const m of connMeta) {
+    const bridge = bridgeByUnion[m.unionId];
+    const childPos = positions[m.childId];
+    if (!bridge || !childPos) continue;
+    if (m.kind === 'inline') {
+      connectors.push({
+        unionId: m.unionId,
+        childId: m.childId,
+        fromX: bridge.midX,
+        fromY: bridge.anchorBottomY,
+        toX: childPos.x + CARD_WIDTH / 2,
+        toY: childPos.y - 2,
+      });
+    } else {
+      const memberXs = getRowMembers(m.childId)
+        .members.map((id) => positions[id]?.x)
+        .filter((v): v is number => typeof v === 'number');
+      const entryX = memberXs.length ? Math.min(...memberXs) : childPos.x;
+      const spineX = entryX - (m.spineOff || 0);
+      connectors.push({
+        unionId: m.unionId,
+        childId: m.childId,
+        fromX: bridge.midX,
+        fromY: bridge.anchorBottomY,
+        toX: entryX - 2,
+        toY: m.rowMid!,
+        points: [
+          [bridge.midX, bridge.anchorBottomY],
+          [bridge.midX, m.busY!],
+          [spineX, m.busY!],
+          [spineX, m.rowMid!],
+          [entryX - 2, m.rowMid!],
+        ],
+      });
+    }
   }
 
   const posList = Object.values(positions);
@@ -1253,100 +1393,3 @@ export function buildRoundedArrowPath(
   ].join(' ');
 }
 
-export interface PrintPage {
-  pageNumber: number;
-  totalPages: number;
-  gens: number[];
-  continuedFromPrev: boolean;
-  rows: Array<{
-    gen: number;
-    label: string;
-    ordinalLabel: string;
-    distanceTint: string;
-    distanceBorder: string;
-    isSelfRow: boolean;
-    people: Person[];
-    isBridgeRow: boolean;
-  }>;
-}
-
-function getDistanceColors(distance: number): { bg: string; border: string } {
-  if (distance === 0) return { bg: '#14532D', border: '#14532D' };
-  if (distance === 1) return { bg: '#FEF08A', border: '#EAB308' };
-  if (distance === 2) return { bg: '#FED7AA', border: '#F97316' };
-  if (distance === 3) return { bg: '#FECACA', border: '#EF4444' };
-  return { bg: '#E9D5FF', border: '#A855F7' };
-}
-
-export function buildPrintPages(
-  data: FamilyTreeData,
-  generations: Record<string, number>,
-  selection: SelectionContext,
-  scope: 'full' | 'direct'
-): { pdfTitle: string; pages: PrintPage[] } {
-  const includedIds =
-    scope === 'direct' && selection.selectedId
-      ? Array.from(selection.highlightedPersonIds)
-      : Object.keys(data.people);
-
-  const byGen: Record<number, Person[]> = {};
-  for (const id of includedIds) {
-    const p = data.people[id];
-    if (!p) continue;
-    const g = generations[id] || 1;
-    if (!byGen[g]) byGen[g] = [];
-    byGen[g].push(p);
-  }
-
-  const sortedGens = Object.keys(byGen)
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  for (const g of sortedGens) {
-    byGen[g].sort((a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name));
-  }
-
-  const MAX_GENS_PER_PAGE = 4;
-  const pageGenGroups: Array<{ gens: number[]; continuedFromPrev: boolean }> = [];
-
-  if (sortedGens.length <= MAX_GENS_PER_PAGE) {
-    pageGenGroups.push({ gens: sortedGens, continuedFromPrev: false });
-  } else {
-    let idx = 0;
-    while (idx < sortedGens.length) {
-      const isContinuation = idx > 0;
-      const start = isContinuation ? idx - 1 : idx;
-      const slice = sortedGens.slice(start, start + MAX_GENS_PER_PAGE);
-      pageGenGroups.push({ gens: slice, continuedFromPrev: isContinuation });
-      idx = start + MAX_GENS_PER_PAGE;
-    }
-  }
-
-  const pages: PrintPage[] = pageGenGroups.map((group, pIdx) => ({
-    pageNumber: pIdx + 1,
-    totalPages: pageGenGroups.length,
-    gens: group.gens,
-    continuedFromPrev: group.continuedFromPrev,
-    rows: group.gens.map((gen, rIdx) => {
-      const dist = selection.selectedGen !== null ? Math.abs(gen - selection.selectedGen) : gen - 1;
-      const colors = getDistanceColors(selection.selectedGen !== null ? dist : gen % 4);
-      return {
-        gen,
-        label: selection.rowLabelByGen[gen]?.title || `${ordinal(gen)} Generation`,
-        ordinalLabel: ordinal(gen).toUpperCase(),
-        distanceTint: colors.bg,
-        distanceBorder: colors.border,
-        isSelfRow: selection.selectedGen === gen,
-        people: byGen[gen] || [],
-        isBridgeRow: group.continuedFromPrev && rIdx === 0,
-      };
-    }),
-  }));
-
-  const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
-  const pdfTitle = selectedPerson
-    ? `Family Tree of ${formatFullName(selectedPerson)}`
-    : `${data.treeTitle || 'Family Tree'} - Full Overview`;
-
-  return { pdfTitle, pages };
-}

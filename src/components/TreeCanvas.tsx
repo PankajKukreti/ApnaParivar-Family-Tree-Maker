@@ -6,6 +6,7 @@ import {
   BranchTheme,
   CARD_HEIGHT,
   CARD_WIDTH,
+  COMPACT_CARDS,
   SelectionContext,
   TreeLayout,
   buildRoundedArrowPath,
@@ -38,8 +39,8 @@ interface TreeCanvasProps {
   onOffCenterChange?: (isOffCenter: boolean) => void;
   recenterNonce?: number;
   focusRequestId: { personId: string | null; nonce: number } | null;
-  namesOnly?: boolean;
-  onToggleNamesOnly?: () => void;
+  /** Help menu: Quick Start Guide (the FAQ opens via onOpenGuide) */
+  onOpenQuickStart?: () => void;
   onRenameSubtitle?: (text: string) => void;
   /** "Chart prepared for" details shown at the bottom right of the chart */
   preparedFor?: string;
@@ -68,8 +69,7 @@ export function TreeCanvas({
   onOffCenterChange,
   recenterNonce = 0,
   focusRequestId,
-  namesOnly,
-  onToggleNamesOnly,
+  onOpenQuickStart,
   onRenameSubtitle,
   preparedFor,
   onChangePreparedFor,
@@ -92,6 +92,7 @@ export function TreeCanvas({
   const dragStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const didDragMoveRef = useRef(false);
   const [isWheeling, setIsWheeling] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const wheelTimerRef = useRef<number | null>(null);
   const hasAutoFittedRef = useRef(false);
   const pinchRef = useRef<{ dist: number; zoom: number; cx: number; cy: number } | null>(null);
@@ -620,7 +621,7 @@ export function TreeCanvas({
                 <circle
                   cx={b.midX}
                   cy={b.midY}
-                  r={isPrev ? 8.5 : 10}
+                  r={COMPACT_CARDS ? 6.5 : isPrev ? 8.5 : 10}
                   fill="#FFFFFF"
                   stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#A8A29E'}
                   strokeWidth="1.2"
@@ -628,9 +629,9 @@ export function TreeCanvas({
                 />
                 <text
                   x={b.midX}
-                  y={b.midY + 3.5}
+                  y={b.midY + (COMPACT_CARDS ? 3 : 3.5)}
                   textAnchor="middle"
-                  fontSize={isPrev ? '10.5' : '12'}
+                  fontSize={COMPACT_CARDS ? '9' : isPrev ? '10.5' : '12'}
                   fontWeight="600"
                   fill={active ? '#14532D' : isPrev ? '#78716C' : '#57534E'}
                 >
@@ -639,7 +640,7 @@ export function TreeCanvas({
                 {b.showOrderLabel && (
                   <text
                     x={b.midX}
-                    y={b.midY - (isPrev ? 13 : 15)}
+                    y={COMPACT_CARDS ? b.midY - CARD_HEIGHT * 0.42 - 4 : b.midY - (isPrev ? 13 : 15)}
                     textAnchor="middle"
                     fontSize="9.5"
                     fontWeight="600"
@@ -652,41 +653,6 @@ export function TreeCanvas({
             );
           })}
         </svg>
-
-        {/* "Chart prepared for" card — bottom right of the chart; editable in Edit Mode */}
-        {(preparedFor || (isEditMode && onChangePreparedFor)) && (
-          <div
-            style={{ left: `${Math.max(16, layout.width - 400)}px`, top: `${layout.height - 96}px`, width: '384px' }}
-            className="absolute z-10"
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => isEditMode && e.stopPropagation()}
-          >
-            {isEditMode && onChangePreparedFor ? (
-              <textarea
-                rows={3}
-                defaultValue={preparedFor || ''}
-                key={preparedFor || ''}
-                maxLength={400}
-                aria-label="Chart prepared for"
-                placeholder={'Chart prepared for: Name\nAddress\nPhone · Email'}
-                onBlur={(e) => onChangePreparedFor(e.target.value)}
-                className="w-full rounded-xl border border-dashed border-[#14532D]/45 bg-white/90 px-3 py-2 text-[11px] leading-snug text-right text-[#44403C] resize-none focus:outline-none focus:border-[#14532D]"
-              />
-            ) : (
-              <div className="text-right text-[11px] leading-snug text-[#57534E]">
-                {preparedFor!
-                  .split(/\r?\n/)
-                  .filter((l) => l.trim())
-                  .slice(0, 4)
-                  .map((l, i) => (
-                    <p key={i} className={i === 0 ? 'font-semibold text-[#1C1917]' : ''}>
-                      {l}
-                    </p>
-                  ))}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Member Cards */}
         {Object.values(layout.positions).map((pos) => {
@@ -746,10 +712,12 @@ export function TreeCanvas({
             role="tooltip"
             style={{
               left: `${hoveredPos.x + CARD_WIDTH / 2}px`,
-              top: `${Math.max(8, hoveredPos.y - 36)}px`,
+              top: `${Math.max(8, hoveredPos.y - (COMPACT_CARDS ? 18 : 36))}px`,
               transform: 'translateX(-50%)',
             }}
-            className="absolute z-30 pointer-events-none px-2.5 py-1 rounded-full bg-[#F5F5F1]/95 border border-[#DDDBD4] text-[#4B4944] text-[10.5px] font-medium whitespace-nowrap shadow-xs smooth-500"
+            className={`absolute z-30 pointer-events-none rounded-full bg-[#F5F5F1]/95 border border-[#DDDBD4] text-[#4B4944] font-medium whitespace-nowrap shadow-xs smooth-500 ${
+              COMPACT_CARDS ? 'px-1.5 py-0 text-[8px]' : 'px-2.5 py-1 text-[10.5px]'
+            }`}
           >
             {hoveredPerson.hometown
               ? `From ${hoveredPerson.hometown}`
@@ -761,39 +729,44 @@ export function TreeCanvas({
       </div>
 
       {/* Bottom-right compact zoom pill (− | % | +) + ? Guide button (44px symmetry!) */}
+        {/* "Chart prepared for" — fixed at the bottom right, just above the zoom bar; editable in Edit Mode */}
+      {(preparedFor || (isEditMode && onChangePreparedFor)) && (
+        <div
+          className="fixed bottom-[68px] right-4 z-30 w-[300px] no-print"
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => isEditMode && e.stopPropagation()}
+        >
+          {isEditMode && onChangePreparedFor ? (
+            <textarea
+              rows={3}
+              defaultValue={preparedFor || ''}
+              key={preparedFor || ''}
+              maxLength={400}
+              aria-label="Chart prepared for"
+              placeholder={'Chart prepared for: Name\nAddress\nPhone · Email'}
+              onBlur={(e) => onChangePreparedFor(e.target.value)}
+              className="w-full rounded-xl border border-dashed border-[#14532D]/45 bg-white/90 px-3 py-2 text-[11px] leading-snug text-right text-[#44403C] resize-none focus:outline-none focus:border-[#14532D]"
+            />
+          ) : (
+            <div className="floating-pill rounded-xl px-3 py-2 text-right text-[11px] leading-snug text-[#57534E]">
+              {preparedFor!
+                .split(/\r?\n/)
+                .filter((l) => l.trim())
+                .slice(0, 4)
+                .map((l, i) => (
+                  <p key={i} className={i === 0 ? 'font-semibold text-[#1C1917]' : ''}>
+                    {l}
+                  </p>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div
         className="fixed bottom-4 right-4 z-30 flex items-center gap-2 no-print"
         onClick={(e) => e.stopPropagation()}
       >
-        {onToggleNamesOnly && (
-          <div
-            role="group"
-            aria-label="Card style"
-            className="floating-pill h-11 rounded-full p-1 flex items-center text-xs font-medium"
-          >
-            <button
-              type="button"
-              aria-pressed={!namesOnly}
-              onClick={() => namesOnly && onToggleNamesOnly()}
-              className={`h-9 px-3.5 rounded-full cursor-pointer smooth-500 ${
-                !namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'
-              }`}
-            >
-              With photos
-            </button>
-            <button
-              type="button"
-              aria-pressed={Boolean(namesOnly)}
-              onClick={() => !namesOnly && onToggleNamesOnly()}
-              className={`h-9 px-3.5 rounded-full cursor-pointer smooth-500 ${
-                namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'
-              }`}
-            >
-              Names only
-            </button>
-          </div>
-        )}
-
         <div className="floating-pill h-11 rounded-full px-1 flex items-center">
           <button
             type="button"
@@ -833,15 +806,49 @@ export function TreeCanvas({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenGuide}
-          aria-label="How it works and FAQ"
-          title="How it works & FAQ"
-          className="floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
-        >
-          <HelpCircle className="w-4 h-4" />
-        </button>
+        <div className="relative">
+          {helpOpen && (
+            <div
+              role="menu"
+              className="absolute bottom-[52px] right-0 w-[210px] floating-pill rounded-2xl p-1.5 flex flex-col"
+            >
+              {onOpenQuickStart && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHelpOpen(false);
+                    onOpenQuickStart();
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+                >
+                  Quick Start Guide
+                </button>
+              )}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setHelpOpen(false);
+                  onOpenGuide();
+                }}
+                className="min-h-[40px] px-3 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+              >
+                How It Works &amp; FAQ
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setHelpOpen((v) => !v)}
+            aria-label="Help"
+            aria-expanded={helpOpen}
+            title="Help"
+            className="floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
