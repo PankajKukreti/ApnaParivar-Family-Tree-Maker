@@ -89,3 +89,19 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 **Real customer data**
 - Never commit a customer's family file (names, phones, addresses) to the public repository.
 
+---
+
+## Decisions added 20 Dec 2026 — v6 (keep these)
+
+- **Version label**: `APP_VERSION` in `src/App.tsx` (shown at the bottom of Settings). Bump it with every release: `vN · D Mon YYYY`.
+- **Big family** = 60+ people **or** more than 4 generations → Names only by default (desktop and mobile). The card-style switch lives in **Settings → Card style**, not in the bottom bar.
+- **Bottom right** shows only: "Chart prepared for" (fixed, above the zoom bar), zoom (– % +) and "?" (Help menu: Quick Start Guide, How It Works & FAQ). Help is never repeated inside Settings.
+- **Settings groups**: Your data (Google Sheets, Import, Backup, Restore) · Family tools (Relationship Finder, Birthdays & Dates, Family Notes, Card style) · Start fresh (Blank tree, Example) · version label.
+- **Tuck-in spacing** (big families): neighbouring families slide together row by row but must keep their line bands and wrapped-row side lines clear — no line may run behind another family's chip.
+- **One PDF behind everything**: the Download / Print preview shows the real PDF pages (pdf.js, loaded only when the preview opens); Download and Print use that same file. Never add a separate HTML print layout again.
+- **One family name everywhere**: preview title, PDF heading and file name come from the tree title (`getPdfTitle` / `getPdfFilename` in `pdfExport.ts`). A3 files end in `-A3`.
+- **PDF header** shows date · ApnaParivar · app link. **Last page** is the promotional page (steps, quick answers, one QR code). No small QR on other pages.
+- **Person drawer**: "Download <Name>'s family PDF" opens the preview with Only This Line selected.
+- **Sample scenery photos** appear only for the built-in example family, never for real families.
+- **Backup reminder**: shown once after importing a big family; one button, never repeated.
+

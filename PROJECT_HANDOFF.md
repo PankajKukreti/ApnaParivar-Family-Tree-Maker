@@ -58,7 +58,6 @@ Built while preparing a 249-person, 8-generation customer family (Dhyani). See R
 Measured on the 249-person family (Names only): whole tree 6,092 × 1,820 px (was 20,550 px wide); PDF 4 pages A4 / 2 pages A3 (was ~18).
 
 ### Known gaps
-- The on-screen print preview is a separate layout from the PDF file (3 columns, includes every person); the downloaded PDF is the compact list.
 - Google sign-in needs the Firebase keys as GitHub secrets (`VITE_FIREBASE_*`) and the live domain in Firebase → Authorized domains.
 
 ### Next planned feature — private share link
@@ -66,4 +65,22 @@ Measured on the 249-person family (Names only): whole tree 6,092 × 1,820 px (wa
 - **Password protected**: the viewer enters a password; it stays valid on that device for 10–15 days, then must be entered again.
 - **Reset by email** for a forgotten password.
 - Only the signed-in owner can edit.
+
+## Update log — v6 · 20 Dec 2026
+- `lineage.ts` — tuck-in spacing for big families (`tuckInChildren`, keeps line bands clear); connector lines are drawn after placement from final positions (`connMeta`); compact chips 112 px; wider gap for two-wife couples; old HTML print-page builder removed.
+- `TreeCanvas.tsx` — "Prev / 2nd" labels above compact cards; smaller marriage "+"; smaller hover hint; "Chart prepared for" fixed above the zoom bar; "?" Help menu; photo switch removed from the bottom bar.
+- `MemberCard.tsx` — 24 px "+" buttons and smaller add-spouse ghost on compact chips.
+- `App.tsx` — `APP_VERSION`; Names only for 60+ people or 5+ generations; Settings regrouped with Card style + version label; Restore moved to the data group; backup reminder after big imports; person drawer opens the preview; old print view / download box removed.
+- `Modals.tsx` — Download / Print preview renders the real PDF with pdf.js; A4/A3; Full Tree / Only This Line; Save as image; Print and Download use the same file; file name and page count shown.
+- `pdfExport.ts` — `buildFamilyTreePdf` (shared by preview, download, print); one family name; header link; promotional last page with QR; no small QR per page.
+- `MobileTreeView.tsx` — no photo circles in Names only.
+- `MemberDrawer.tsx` + `assets/sampleImages.ts` — "Download <Name>'s family PDF"; sample photos only for the example family.
+- `package.json` — adds `pdfjs-dist` (PDF preview).
+- Removed: `components/PrintView.tsx`, `components/DownloadConfirmModal.tsx`.
+
+Measured (Dhyani, 249 people, Names only): whole tree 6,251 × 1,820 px with 112 px chips (6,664 px without tuck-in); PDF 5 pages A4 / 3 pages A3 including the promotional page. Tested in Chrome: import, Settings, Help menu, real-PDF preview, close-up chips and the phone view — no errors.
+
+### Next planned (not built)
+- Password when downloading the PDF (type a password in the preview; PDF is locked with it).
+- Private share link with password, valid 10–15 days per device, reset by email (needs Google sign-in set up first).
 
