@@ -48,6 +48,8 @@ import {
   formatFullName,
   getUnionsForPerson,
   normalizeSearchName,
+  setCompactCards,
+  getStartFoldedUnionIds,
 } from './utils/lineage';
 import {
   SavedFormDraft,
@@ -71,6 +73,10 @@ import {
   saveSuggestions,
   saveTreeData,
   trackEncouragementVisit,
+  loadNamesOnly,
+  saveNamesOnly,
+  loadPreparedFor,
+  savePreparedFor,
 } from './utils/storage';
 import { CanvasTool, TreeCanvas } from './components/TreeCanvas';
 import { MemberDrawer } from './components/MemberDrawer';
@@ -136,7 +142,14 @@ export default function App() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [directLineOnly, setDirectLineOnly] = useState(false);
-  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() => new Set());
+  // Big families (60+ people) open folded to the top 3 generations
+  const [collapsedUnionIds, setCollapsedUnionIds] = useState<Set<string>>(() =>
+    getStartFoldedUnionIds(data)
+  );
+  // "Names only" compact cards (remembered on this device)
+  const [namesOnly, setNamesOnly] = useState<boolean>(() => loadNamesOnly());
+  setCompactCards(namesOnly);
+  const [preparedFor, setPreparedFor] = useState<string>(() => loadPreparedFor());
   const [tool, setTool] = useState<CanvasTool>('select');
   const [showGuide, setShowGuide] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -371,7 +384,7 @@ export default function App() {
         selection,
         branchThemes
       ),
-    [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes]
+    [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly]
   );
 
   useEffect(() => {
@@ -991,7 +1004,7 @@ export default function App() {
     setPast((h) => [...h.slice(-24), data]);
     setFuture([]);
     setData(nextTree);
-    setCollapsedUnionIds(new Set());
+    setCollapsedUnionIds(getStartFoldedUnionIds(nextTree));
     focusPerson(null);
     setSaveError(null);
     if (roleMode !== 'master') {
@@ -1189,6 +1202,13 @@ export default function App() {
               onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
               onToggleCollapse={toggleCollapse}
               onOpenGuide={() => setShowGuide(true)}
+              namesOnly={namesOnly}
+              onToggleNamesOnly={() => {
+                setNamesOnly((v) => {
+                  saveNamesOnly(!v);
+                  return !v;
+                });
+              }}
               onOffCenterChange={setIsViewOffCenter}
               recenterNonce={recenterNonce}
               focusRequestId={focusRequest}
@@ -1791,6 +1811,26 @@ export default function App() {
                     </span>
                   </button>
 
+                  <div className="px-3 py-2">
+                    <label htmlFor="prepared-for" className="block text-xs font-medium text-[#1C1917]">
+                      Chart prepared for
+                    </label>
+                    <span className="block text-[10.5px] text-[#66635E] leading-snug mt-0.5">
+                      Printed at the bottom right of every PDF page (up to 4 lines)
+                    </span>
+                    <textarea
+                      id="prepared-for"
+                      rows={3}
+                      value={preparedFor}
+                      onChange={(e) => {
+                        setPreparedFor(e.target.value);
+                        savePreparedFor(e.target.value);
+                      }}
+                      placeholder={'Name\nAddress\nPhone · Email'}
+                      className="mt-1.5 w-full rounded-lg border border-[#E2E1DC] bg-white px-2 py-1.5 text-[11px] text-[#1C1917] leading-snug resize-none focus:outline-none focus:ring-2 focus:ring-[#14532D]/30"
+                    />
+                  </div>
+
                   {!confirmBackupInMenu ? (
                     <button
                       type="button"
@@ -2349,7 +2389,7 @@ export default function App() {
             setPast((h) => [...h.slice(-24), data]);
             setFuture([]);
             setData(nextTree);
-            setCollapsedUnionIds(new Set());
+            setCollapsedUnionIds(getStartFoldedUnionIds(nextTree));
             focusPerson(null);
             showNotice(
               notes.length > 0
