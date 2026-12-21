@@ -85,7 +85,14 @@ import {
   loadShareMeta,
   saveShareMeta,
 } from './utils/storage';
-import { getOwnerNewInboxCounts, listMyShares } from './utils/shareStore';
+import { getOwnerNewInboxCounts, isGenericTreeTitle, listMyShares } from './utils/shareStore';
+import {
+  GoogleAuthExpiredError,
+  loadSavedSheetLink,
+  loadTreeFromSheetTab,
+  peekTabLastUpdated,
+} from './utils/googleSheets';
+import { AppLang, loadAppLang, saveAppLang, t } from './utils/i18n';
 import { CanvasTool, TreeCanvas } from './components/TreeCanvas';
 import { MemberDrawer } from './components/MemberDrawer';
 import {
@@ -122,7 +129,7 @@ import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 /** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v8 · 21 Dec 2026';
+const APP_VERSION = 'v9 · 21 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -211,17 +218,35 @@ export default function App() {
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
+  const [lang, setLang] = useState<AppLang>(() => loadAppLang());
   const [pinnedMeId, setPinnedMeId] = useState<string | null>(() => loadPinnedPersonId('main'));
+  const [pendingPinPersonId, setPendingPinPersonId] = useState<string | null>(null);
   const [scrollToPersonRequest, setScrollToPersonRequest] = useState<{
     personId: string;
     nonce: number;
   } | null>(null);
-  const [mobileTapSheetPersonId, setMobileTapSheetPersonId] = useState<string | null>(null);
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [showLineRequest, setShowLineRequest] = useState<{
+    personId: string;
+    mode: 'me' | 'line';
+    nonce: number;
+  } | null>(null);
+  const [mobileSheetMode, setMobileSheetMode] = useState<'peek' | 'full' | null>(null);
+  const [mobileBarHidden, setMobileBarHidden] = useState(false);
   const [shareInboxCount, setShareInboxCount] = useState(0);
   const [shareMeta, setShareMeta] = useState(() => loadShareMeta());
   const [dismissedTreeChanged, setDismissedTreeChanged] = useState(false);
   const [initialEditShareId, setInitialEditShareId] = useState<string | null>(null);
+
+  // Google Sheets sync status (in-memory unsaved indicator, continue prompt, background update check)
+  const [lastGoogleSavedSig, setLastGoogleSavedSig] = useState<string | null>(null);
+  const [lastGoogleSavedAt, setLastGoogleSavedAt] = useState<string | null>(null);
+  const [remoteSheetUpdate, setRemoteSheetUpdate] = useState<{
+    spreadsheetId: string;
+    tabName: string;
+    updatedAt: string;
+  } | null>(null);
+  const [loadingRemoteSheet, setLoadingRemoteSheet] = useState(false);
+  const [dismissedContinueSheet, setDismissedContinueSheet] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -234,26 +259,42 @@ export default function App() {
   const allowingExitRef = useRef(false);
   const backGuardRef = useRef({
     showExitConfirm: false,
+    pendingPinPersonId: null as string | null,
     hasModal: false,
     mobileMenuOpen: false,
     settingsOpen: false,
     showGuide: false,
-    mobileDrawerOpen: false,
-    mobileTapSheetPersonId: null as string | null,
+    mobileSheetMode: null as 'peek' | 'full' | null,
     selectedId: null as string | null,
   });
 
   const isEditMode = roleMode === 'master';
   const peopleCount = Object.keys(data.people).length;
-  const showDemoBanner = useMemo(
+  const isShowingSampleTree = useMemo(
     () =>
-      !googleUser &&
       Boolean(
         data.people['p_harish'] &&
           data.people['p_kamla'] &&
           data.treeTitle === SAMPLE_FAMILY_DATA.treeTitle
       ),
-    [googleUser, data]
+    [data]
+  );
+  const showDemoBanner = !googleUser && isShowingSampleTree;
+  const savedSheetLink = useMemo(() => loadSavedSheetLink(), [googleUser, lastGoogleSavedAt]);
+  const currentTreeSig = useMemo(() => computeTreeSignature(data), [data]);
+  const hasUnsavedSheetChanges = Boolean(
+    googleUser &&
+      savedSheetLink.spreadsheetId &&
+      lastGoogleSavedSig &&
+      currentTreeSig !== lastGoogleSavedSig
+  );
+  const showContinueSheetPrompt = Boolean(
+    googleUser &&
+      googleToken &&
+      savedSheetLink.spreadsheetId &&
+      savedSheetLink.tabName &&
+      isShowingSampleTree &&
+      !dismissedContinueSheet
   );
 
   const showNotice = useCallback((msg: string) => {
@@ -342,6 +383,45 @@ export default function App() {
       cancelled = true;
     };
   }, [googleUser]);
+
+  // Background check when user returns to ApnaParivar: peek Google Sheet timestamp once
+  useEffect(() => {
+    if (!googleToken) return;
+    const checkSheet = async () => {
+      const link = loadSavedSheetLink();
+      if (!link.spreadsheetId || !link.tabName) return;
+      try {
+        const remoteUpdatedAt = await peekTabLastUpdated(
+          googleToken,
+          link.spreadsheetId,
+          link.tabName
+        );
+        if (!remoteUpdatedAt) return;
+        const remoteMs = Date.parse(remoteUpdatedAt);
+        const localBase = lastGoogleSavedAt || dataRef.current.updatedAt || '';
+        const localMs = Date.parse(localBase);
+        if (!Number.isNaN(remoteMs) && (Number.isNaN(localMs) || remoteMs > localMs + 1500)) {
+          setRemoteSheetUpdate({
+            spreadsheetId: link.spreadsheetId,
+            tabName: link.tabName,
+            updatedAt: remoteUpdatedAt,
+          });
+        }
+      } catch (err) {
+        if (err instanceof GoogleAuthExpiredError) {
+          clearGoogleAccessToken();
+          setGoogleToken(null);
+        }
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkSheet();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [googleToken, lastGoogleSavedAt]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -495,27 +575,94 @@ export default function App() {
     setFocusRequest({ personId, nonce: Date.now() });
     if (!personId) {
       setDirectLineOnly(false);
-      setMobileDrawerOpen(false);
-      setMobileTapSheetPersonId(null);
+      setMobileSheetMode(null);
     }
   }, []);
 
+  const deriveFamilyTitleFromSheet = useCallback((nextTree: FamilyTreeData, tabName: string): string => {
+    if (!isGenericTreeTitle(nextTree.treeTitle)) return nextTree.treeTitle;
+    const cleanTab = tabName.trim();
+    if (cleanTab && !isGenericTreeTitle(cleanTab)) {
+      return composeTreeTitle(cleanTab);
+    }
+    const eldest = Object.values(nextTree.people).sort((a, b) => a.birthOrder - b.birthOrder)[0];
+    if (eldest?.name) {
+      const parts = eldest.name.trim().split(/\s+/);
+      const surname = parts[parts.length - 1];
+      if (surname && surname.length >= 2) return composeTreeTitle(surname);
+    }
+    return nextTree.treeTitle || 'Family Tree';
+  }, []);
+
+  const handleLoadRemoteSheetLatest = async (spreadsheetId: string, tabName: string) => {
+    if (!googleToken) {
+      setActiveModal({ type: 'googleSheets' });
+      return;
+    }
+    setLoadingRemoteSheet(true);
+    try {
+      const { tree: loadedTree, updatedAt, notes } = await loadTreeFromSheetTab(
+        googleToken,
+        spreadsheetId,
+        tabName
+      );
+      loadedTree.treeTitle = deriveFamilyTitleFromSheet(loadedTree, tabName);
+      setPast((h) => [...h.slice(-24), dataRef.current]);
+      setFuture([]);
+      setData(loadedTree);
+      setCollapsedUnionIds(new Set());
+      focusPerson(null);
+      setLastGoogleSavedSig(computeTreeSignature(loadedTree));
+      setLastGoogleSavedAt(updatedAt || loadedTree.updatedAt || new Date().toISOString());
+      setRemoteSheetUpdate(null);
+      setDismissedContinueSheet(true);
+      showNotice(
+        notes.length > 0
+          ? `Loaded “${tabName}” (${notes.length} note${notes.length === 1 ? '' : 's'} checked)`
+          : `Loaded “${tabName}” from Google Sheets`
+      );
+    } catch (err) {
+      if (err instanceof GoogleAuthExpiredError) {
+        clearGoogleAccessToken();
+        setGoogleToken(null);
+      }
+      setActiveModal({ type: 'googleSheets' });
+    } finally {
+      setLoadingRemoteSheet(false);
+    }
+  };
+
+  const applyPinMe = useCallback(
+    (personId: string | null) => {
+      setPinnedMeId(personId);
+      savePinnedPersonId(personId, 'main');
+      setPendingPinPersonId(null);
+      showNotice(personId ? 'Pinned as You — tap Me anytime' : 'Pin removed');
+    },
+    [showNotice]
+  );
+
   const handleTogglePinMe = useCallback(
     (personId: string) => {
-      const next = pinnedMeId === personId ? null : personId;
-      setPinnedMeId(next);
-      savePinnedPersonId(next, 'main');
-      showNotice(next ? 'Pinned as You — tap Me anytime' : 'Pin removed');
+      if (pinnedMeId === personId) {
+        applyPinMe(null);
+        return;
+      }
+      // If someone else is already pinned as Me, ask gently before switching!
+      if (pinnedMeId && dataRef.current.people[pinnedMeId]) {
+        setPendingPinPersonId(personId);
+        return;
+      }
+      applyPinMe(personId);
     },
-    [pinnedMeId, showNotice]
+    [pinnedMeId, applyPinMe]
   );
 
   const handleGoToMe = useCallback(() => {
     if (!validPinnedMeId) return;
     setSelectedId(validPinnedMeId);
     if (isMobileViewport) {
-      setMobileDrawerOpen(false);
-      setMobileTapSheetPersonId(validPinnedMeId);
+      setMobileSheetMode('peek');
       setScrollToPersonRequest({ personId: validPinnedMeId, nonce: Date.now() });
     } else {
       setFocusRequest({ personId: validPinnedMeId, nonce: Date.now() });
@@ -547,10 +694,9 @@ export default function App() {
       return next;
     });
     if (isMobileViewport) {
-      // Mobile search ONLY scrolls to & highlights the name — never opens the profile drawer!
+      // Mobile search ONLY scrolls to & highlights the name — never opens the profile sheet!
       setSelectedId(personId);
-      setMobileDrawerOpen(false);
-      setMobileTapSheetPersonId(null);
+      setMobileSheetMode(null);
       setScrollToPersonRequest({ personId, nonce: Date.now() });
     } else {
       focusPerson(personId);
@@ -624,15 +770,15 @@ export default function App() {
   useEffect(() => {
     backGuardRef.current = {
       showExitConfirm,
+      pendingPinPersonId,
       hasModal: activeModal.type !== 'none',
       mobileMenuOpen,
       settingsOpen,
       showGuide,
-      mobileDrawerOpen,
-      mobileTapSheetPersonId,
+      mobileSheetMode,
       selectedId,
     };
-  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileDrawerOpen, mobileTapSheetPersonId, selectedId]);
+  }, [showExitConfirm, pendingPinPersonId, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileSheetMode, selectedId]);
 
   // Smart phone Back button guard: close overlays step-by-step, then ask before exiting
   useEffect(() => {
@@ -648,6 +794,8 @@ export default function App() {
 
       if (snap.showExitConfirm) {
         setShowExitConfirm(false);
+      } else if (snap.pendingPinPersonId) {
+        setPendingPinPersonId(null);
       } else if (snap.hasModal) {
         setActiveModal({ type: 'none' });
       } else if (snap.mobileMenuOpen) {
@@ -657,10 +805,10 @@ export default function App() {
         setConfirmResetInMenu(false);
       } else if (snap.showGuide) {
         setShowGuide(false);
-      } else if (snap.mobileDrawerOpen) {
-        setMobileDrawerOpen(false);
-      } else if (snap.mobileTapSheetPersonId) {
-        setMobileTapSheetPersonId(null);
+      } else if (snap.mobileSheetMode === 'full') {
+        setMobileSheetMode('peek');
+      } else if (snap.mobileSheetMode === 'peek') {
+        setMobileSheetMode(null);
       } else if (snap.selectedId) {
         focusPerson(null);
       } else {
@@ -1399,16 +1547,31 @@ export default function App() {
             showDemoBanner={showDemoBanner}
             topOffsetPx={showDemoBanner ? 84 : 60}
             pinnedMeId={validPinnedMeId}
+            lang={lang}
+            preparedFor={preparedFor}
+            onChangePreparedFor={(text) => {
+              setPreparedFor(text);
+              savePreparedFor(text);
+            }}
+            onRenameTreeTitle={handleRenameTreeTitle}
+            onRenameSubtitle={(text) => {
+              const clean = sanitizeText(text, 120);
+              if (clean === (dataRef.current.treeSubtitle || '')) return;
+              commitChange((draft) => {
+                draft.treeSubtitle = clean || undefined;
+              });
+            }}
+            onClearSelection={() => focusPerson(null)}
+            onScrollDirectionChange={(dir) => setMobileBarHidden(dir === 'down')}
+            showLineRequest={showLineRequest}
             scrollToPersonRequest={scrollToPersonRequest}
             onHighlightOnly={(id) => {
               setSelectedId(id);
-              setMobileDrawerOpen(false);
-              setMobileTapSheetPersonId(id);
+              setMobileSheetMode('peek');
             }}
             onSelectPerson={(id) => {
               setSelectedId(id);
-              setMobileDrawerOpen(false);
-              setMobileTapSheetPersonId(id);
+              setMobileSheetMode('peek');
             }}
             onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
             onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
@@ -1430,16 +1593,22 @@ export default function App() {
               className="relative floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
-              {shareInboxCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#14532D] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {shareInboxCount}
+              {(shareInboxCount > 0 || hasUnsavedSheetChanges) && (
+                <span
+                  className={`absolute -top-0.5 -right-0.5 rounded-full flex items-center justify-center tabular-nums ${
+                    shareInboxCount > 0
+                      ? 'min-w-[18px] h-[18px] px-1 bg-[#14532D] text-white text-[10px] font-bold'
+                      : 'w-2.5 h-2.5 bg-[#D97706] ring-2 ring-white'
+                  }`}
+                >
+                  {shareInboxCount > 0 ? shareInboxCount : ''}
                 </span>
               )}
             </button>
 
             <div className="relative flex-1 min-w-0">
-              <div className="floating-pill rounded-full flex items-center px-3.5 h-11">
-                <Search className="w-4 h-4 text-[#66635E] shrink-0 mr-2" />
+              <div className="floating-pill rounded-full flex items-center px-3.5 h-11 gap-1.5">
+                <Search className="w-4 h-4 text-[#66635E] shrink-0" />
                 <input
                   type="search"
                   value={searchQuery}
@@ -1462,10 +1631,24 @@ export default function App() {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  placeholder="Search a name…"
+                  placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search family members"
-                  className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
+                  className="w-full min-w-0 bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    }}
+                    aria-label="Clear search"
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#78746E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {searchOpen && searchQuery.trim().length > 0 && (
@@ -1541,8 +1724,12 @@ export default function App() {
             )}
           </div>
 
-          {/* Mobile Floating Bottom Bar (< 768px): Balanced Download/Print (left) + Edit Mode (right) */}
-          <div className="no-print md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 select-none">
+          {/* Mobile Floating Bottom Bar (< 768px): auto-hides on scroll down, includes Undo/Redo in Edit Mode */}
+          <div
+            className={`no-print md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 select-none transition-transform duration-300 ${
+              mobileBarHidden && !removedToast && !saveNotice ? 'translate-y-24 pointer-events-none' : 'translate-y-0'
+            }`}
+          >
             {removedToast && (
               <div className="floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 shadow-md whitespace-nowrap">
                 <span>Removed {removedToast}</span>
@@ -1551,7 +1738,7 @@ export default function App() {
                   onClick={handleUndo}
                   className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
                 >
-                  Undo
+                  {t(lang, 'undo')}
                 </button>
               </div>
             )}
@@ -1563,17 +1750,41 @@ export default function App() {
               </div>
             )}
 
-            <div className="floating-pill rounded-full h-12 px-2 flex items-center gap-1.5 shadow-lg">
+            <div className="floating-pill rounded-full h-12 px-2 flex items-center gap-1 shadow-lg">
+              {isEditMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={past.length === 0}
+                    aria-label={t(lang, 'undo')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-30 cursor-pointer"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRedo}
+                    disabled={future.length === 0}
+                    aria-label={t(lang, 'redo')}
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-[#44403C] hover:bg-[#F4F0E8] disabled:opacity-30 cursor-pointer"
+                  >
+                    <Redo2 className="w-4 h-4" />
+                  </button>
+                  <span className="h-5 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
+                </>
+              )}
+
               <button
                 type="button"
                 onClick={() => openPrintPreview(selectedId ? 'direct' : 'full')}
-                className="h-9 px-3.5 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="h-9 px-3 rounded-full text-xs font-semibold text-[#1C1917] hover:bg-[#F4F0E8] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-4 h-4 text-[#44403C]" />
-                <span>Download</span>
+                <span>{t(lang, 'download')}</span>
               </button>
 
-              <span className="h-5 w-px bg-[#E5E5E0]" aria-hidden="true" />
+              <span className="h-5 w-px bg-[#E5E5E0] mx-0.5" aria-hidden="true" />
 
               {peopleCount === 0 ? (
                 <button
@@ -1582,7 +1793,7 @@ export default function App() {
                   className="h-9 px-4 rounded-full bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add First</span>
+                  <span>{t(lang, 'addFirst')}</span>
                 </button>
               ) : (
                 <button
@@ -1597,12 +1808,12 @@ export default function App() {
                   {isEditMode ? (
                     <>
                       <Check className="w-3.5 h-3.5" />
-                      <span>Done</span>
+                      <span>{t(lang, 'done')}</span>
                     </>
                   ) : (
                     <>
                       <Pencil className="w-3.5 h-3.5" />
-                      <span>Edit Mode</span>
+                      <span>{t(lang, 'editMode')}</span>
                     </>
                   )}
                 </button>
@@ -1616,13 +1827,41 @@ export default function App() {
               showDemoBanner ? 'top-9' : 'top-3.5'
             }`}
           >
-            {/* Top-Left Pill (exact 44px height) */}
+            {/* Top-Left Pill: ☰ Menu on the left (matching mobile, view-only links & drawer slide side!) */}
             <div className="flex flex-col items-start gap-2 pointer-events-auto min-w-0">
               <div
-                className={`floating-pill rounded-full px-4 h-11 flex items-center gap-2.5 max-w-[calc(100vw-2rem)] ${
+                className={`floating-pill rounded-full pl-1.5 pr-4 h-11 flex items-center gap-2 max-w-[calc(100vw-2rem)] ${
                   isEditMode ? 'border-[#14532D]/40' : ''
                 }`}
               >
+                <button
+                  ref={settingsButtonRef}
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(true);
+                    setSettingsOpen(false);
+                    setPulseSettingsBtn(false);
+                  }}
+                  aria-label="Open menu"
+                  aria-expanded={mobileMenuOpen}
+                  title="Menu"
+                  className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[#1C1917] hover:bg-[#F4F0E8] shrink-0 cursor-pointer ${
+                    pulseSettingsBtn ? 'settings-landing-pulse' : ''
+                  }`}
+                >
+                  <Menu className="w-4 h-4" />
+                  {(shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0) || hasUnsavedSheetChanges) && (
+                    <span
+                      className={`absolute -top-0.5 -right-0.5 rounded-full flex items-center justify-center leading-none tabular-nums ${
+                        shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0)
+                          ? 'min-w-[16px] h-[16px] px-1 bg-[#14532D] text-white text-[9px] font-bold'
+                          : 'w-2.5 h-2.5 bg-[#D97706] ring-2 ring-white'
+                      }`}
+                    >
+                      {shareInboxCount > 0 ? shareInboxCount : isEditMode && openSuggestionsCount > 0 ? openSuggestionsCount : ''}
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => focusPerson(null)}
@@ -1757,10 +1996,24 @@ export default function App() {
                       searchInputRef.current?.blur();
                     }
                   }}
-                  placeholder="Search a name…"
+                  placeholder={t(lang, 'searchPlaceholder')}
                   aria-label="Search family members"
                   className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSearchOpen(false);
+                    }}
+                    aria-label="Clear search"
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#78746E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {searchOpen && searchQuery.trim().length > 0 && (
@@ -1899,40 +2152,75 @@ export default function App() {
                     className="h-9 px-2.5 rounded-full text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] flex items-center gap-1 whitespace-nowrap cursor-pointer"
                   >
                     <Pin className="w-3.5 h-3.5" />
-                    <span>Me</span>
+                    <span>{t(lang, 'me')}</span>
                   </button>
                 )}
-
-                <button
-                  ref={settingsButtonRef}
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(true);
-                    setSettingsOpen(false);
-                    setPulseSettingsBtn(false);
-                  }}
-                  aria-label="Open menu"
-                  aria-expanded={mobileMenuOpen}
-                  title="Menu"
-                  className={`relative h-9 px-2.5 rounded-full flex items-center justify-center gap-1.5 text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer ${
-                    pulseSettingsBtn ? 'settings-landing-pulse' : ''
-                  }`}
-                >
-                  <Menu className="w-4 h-4" />
-                  <span className="hidden xl:inline text-xs font-medium">Menu</span>
-                  {(shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0)) && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#14532D] text-white text-[10px] font-bold leading-none tabular-nums">
-                      {shareInboxCount > 0 ? `${shareInboxCount} new` : openSuggestionsCount}
-                    </span>
-                  )}
-                </button>
               </div>
 
             </div>
           </header>
 
+          {/* One-tap Continue saved Google Sheet prompt when showing demo data */}
+          {showContinueSheetPrompt && savedSheetLink.spreadsheetId && savedSheetLink.tabName && (
+            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#14532D]/20 bg-white">
+              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
+                Continue <strong className="font-semibold">{savedSheetLink.tabName}</strong> from Google Sheets?
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={loadingRemoteSheet}
+                  onClick={() =>
+                    void handleLoadRemoteSheetLatest(savedSheetLink.spreadsheetId!, savedSheetLink.tabName!)
+                  }
+                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {loadingRemoteSheet ? 'Opening…' : 'Open'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedContinueSheet(true)}
+                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Calm banner when background check spots newer edits in Google Sheets */}
+          {remoteSheetUpdate && !showContinueSheetPrompt && (
+            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#D97706]/30 bg-white">
+              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
+                Your Google Sheet has newer changes — Load latest?
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={loadingRemoteSheet}
+                  onClick={() =>
+                    void handleLoadRemoteSheetLatest(remoteSheetUpdate.spreadsheetId, remoteSheetUpdate.tabName)
+                  }
+                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {loadingRemoteSheet ? 'Loading…' : 'Load'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLastGoogleSavedAt(remoteSheetUpdate.updatedAt);
+                    setRemoteSheetUpdate(null);
+                  }}
+                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Quiet banner when the tree changed since the owner last updated a shared link */}
-          {treeChangedSinceShare && (
+          {treeChangedSinceShare && !showContinueSheetPrompt && !remoteSheetUpdate && (
             <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#14532D]/20 bg-white">
               <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
                 Your tree has changed. Update the shared link?
@@ -2086,124 +2374,31 @@ export default function App() {
             </div>
           )}
 
-          {/* Mobile first-tap Bottom Sheet: highlights line + View profile / Show their line / This is me */}
-          {isMobileViewport && mobileTapSheetPersonId && data.people[mobileTapSheetPersonId] && !mobileDrawerOpen && (
-            <div className="no-print md:hidden fixed inset-x-0 bottom-0 z-40 p-3 pb-4 pointer-events-none">
-              <div className="pointer-events-auto floating-pill rounded-3xl p-4 shadow-2xl space-y-3 bg-white">
-                <div className="w-10 h-1 rounded-full bg-[#DCD9D0] mx-auto -mt-1" aria-hidden="true" />
-                {(() => {
-                  const p = data.people[mobileTapSheetPersonId];
-                  const pParents = getParentIds(data, p.id).map((id) => data.people[id]).filter(Boolean);
-                  const relLabel = validPinnedMeId ? getShortRelationLabel(data, validPinnedMeId, p.id) : null;
-                  const isMe = validPinnedMeId === p.id;
-                  return (
-                    <>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <p className="font-semibold text-[15px] text-[#1C1917] truncate">
-                              {formatFullName(p)}
-                            </p>
-                            {relLabel && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#14532D] text-white text-[10px] font-semibold">
-                                {relLabel}
-                              </span>
-                            )}
-                          </div>
-                          {pParents.length > 0 && (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#14532D]">
-                              <span>{p.gender === 'female' ? 'Daughter of' : 'Son of'}</span>
-                              {pParents.map((par, idx) => (
-                                <span key={par.id} className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setSelectedId(par.id);
-                                      setMobileTapSheetPersonId(par.id);
-                                      setScrollToPersonRequest({ personId: par.id, nonce: Date.now() });
-                                    }}
-                                    className="font-semibold underline underline-offset-2 cursor-pointer"
-                                  >
-                                    {formatFullName(par)}
-                                  </button>
-                                  {idx < pParents.length - 1 && <span>&amp;</span>}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                          {p.nickname && !isUnknownName(p.name) && (
-                            <p className="text-[11px] text-[#78746E] mt-0.5">“{p.nickname}”</p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileTapSheetPersonId(null);
-                            focusPerson(null);
-                          }}
-                          aria-label="Close"
-                          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileTapSheetPersonId(null);
-                            setMobileDrawerOpen(true);
-                          }}
-                          className="min-h-[42px] rounded-xl bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          View profile
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedId(p.id);
-                            setDirectLineOnly(true);
-                            setMobileTapSheetPersonId(null);
-                            setScrollToPersonRequest({ personId: p.id, nonce: Date.now() });
-                          }}
-                          className="min-h-[42px] rounded-xl border border-[#E5E5E0] bg-white text-[#1C1917] text-xs font-semibold cursor-pointer"
-                        >
-                          Show their line
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePinMe(p.id)}
-                        className={`w-full min-h-[38px] rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                          isMe
-                            ? 'bg-[#EEF5F0] border-[#14532D]/35 text-[#14532D]'
-                            : 'bg-white border-[#E5E5E0] text-[#44403C]'
-                        }`}
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                        {isMe ? 'Pinned as Me' : 'This is me'}
-                      </button>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-          )}
-
-          {/* Floating Person Profile Drawer (Desktop always when selected; Mobile only after "View profile") */}
+          {/* Single Unified Person Profile Sheet (Desktop side drawer / Mobile flush bottom sheet with peek & full snap heights) */}
           <MemberDrawer
             data={data}
-            personId={isMobileViewport && !mobileDrawerOpen ? null : selectedId}
+            personId={isMobileViewport && !mobileSheetMode ? null : selectedId}
             roleMode={roleMode}
             selection={selection}
             showDemoBanner={showDemoBanner}
             pinnedMeId={validPinnedMeId}
+            lang={lang}
+            mobileSheetMode={isMobileViewport ? (mobileSheetMode ?? 'peek') : 'full'}
+            onChangeMobileSheetMode={(m) => setMobileSheetMode(m)}
+            onShowFamilyTree={(id) => {
+              setSelectedId(id);
+              setDirectLineOnly(true);
+              setMobileSheetMode(null);
+              setShowLineRequest({
+                personId: id,
+                mode: validPinnedMeId === id ? 'me' : 'line',
+                nonce: Date.now(),
+              });
+            }}
             onTogglePinMe={handleTogglePinMe}
             onClose={() => {
               if (isMobileViewport) {
-                setMobileDrawerOpen(false);
+                setMobileSheetMode(null);
               } else {
                 focusPerson(null);
               }
@@ -2304,10 +2499,10 @@ export default function App() {
           generations={generations}
           selection={selection}
           initialScope={activeModal.scope}
-          onSaveImage={async () => {
-            showNotice('Preparing image for sharing...');
-            await downloadFamilyTreePng(data, layout);
-            showNotice('Image saved — ready to share on WhatsApp!');
+          preparedFor={preparedFor}
+          onChangePreparedFor={(text) => {
+            setPreparedFor(text);
+            savePreparedFor(text);
           }}
           onClose={() => setActiveModal({ type: 'none' })}
         />
@@ -2378,16 +2573,26 @@ export default function App() {
             setGoogleToken(null);
           }}
           onLoadTree={(nextTree, tabName, notes) => {
+            nextTree.treeTitle = deriveFamilyTitleFromSheet(nextTree, tabName);
             setPast((h) => [...h.slice(-24), data]);
             setFuture([]);
             setData(nextTree);
             setCollapsedUnionIds(new Set());
             focusPerson(null);
+            setLastGoogleSavedSig(computeTreeSignature(nextTree));
+            setLastGoogleSavedAt(nextTree.updatedAt || new Date().toISOString());
+            setRemoteSheetUpdate(null);
+            setDismissedContinueSheet(true);
             showNotice(
               notes.length > 0
                 ? `Loaded “${tabName}” (${notes.length} note${notes.length === 1 ? '' : 's'} checked)`
                 : `Loaded “${tabName}” from Google Sheets`
             );
+          }}
+          onSavedToSheet={(_tabName, updatedAt) => {
+            setLastGoogleSavedSig(computeTreeSignature(dataRef.current));
+            setLastGoogleSavedAt(updatedAt);
+            setRemoteSheetUpdate(null);
           }}
           onNotify={showNotice}
           onClose={() => setActiveModal({ type: 'none' })}
@@ -2440,9 +2645,15 @@ export default function App() {
         onClose={() => setMobileMenuOpen(false)}
         mode="owner"
         appVersion={APP_VERSION}
+        lang={lang}
+        onChangeLang={(next) => {
+          setLang(next);
+          saveAppLang(next);
+        }}
         isEditMode={isEditMode}
         openSuggestionsCount={openSuggestionsCount}
         shareInboxCount={shareInboxCount}
+        hasUnsavedSheetChanges={hasUnsavedSheetChanges}
         googleUser={googleUser}
         highlightSignIn={highlightSignIn}
         canInstallApp={Boolean(installAppFn)}
@@ -2520,11 +2731,7 @@ export default function App() {
             } catch {
               // ignore
             }
-            if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-              setActiveModal({ type: 'starterWizard' });
-            } else if (!isEditMode) {
-              switchModeSmoothly('master');
-            }
+            setActiveModal({ type: 'starterWizard' });
           }}
           onOpenSpreadsheet={() => {
             try {
@@ -2584,6 +2791,45 @@ export default function App() {
                 className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
               >
                 Exit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Gentle confirmation before switching "This is me" pin from one person to another */}
+      {pendingPinPersonId && data.people[pendingPinPersonId] && validPinnedMeId && data.people[validPinnedMeId] && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPendingPinPersonId(null)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                Change your pin?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                You are already pinned as <strong className="text-[#1C1917]">{data.people[validPinnedMeId].name}</strong>. Change to <strong className="text-[#1C1917]">{data.people[pendingPinPersonId].name}</strong>?
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => applyPinMe(pendingPinPersonId)}
+                className="flex-1 h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+              >
+                Change
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingPinPersonId(null)}
+                className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
+              >
+                Cancel
               </button>
             </div>
           </div>
