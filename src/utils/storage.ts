@@ -398,3 +398,56 @@ export function saveNamesOnly(on: boolean): void {
     /* ignore */
   }
 }
+
+/** Pin "This is me" person id on this device (scoped separately for main app vs share links) */
+export function loadPinnedPersonId(scope = 'main'): string | null {
+  try {
+    return localStorage.getItem(`family_tree_v1_pinned_me_${scope}`) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePinnedPersonId(personId: string | null, scope = 'main'): void {
+  try {
+    const key = `family_tree_v1_pinned_me_${scope}`;
+    if (personId) localStorage.setItem(key, personId);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Lightweight fingerprint to detect whether the tree changed since the last share update */
+export function computeTreeSignature(tree: { treeTitle?: string; people: Record<string, unknown>; unions: Record<string, unknown>; updatedAt?: string }): string {
+  const peopleCount = Object.keys(tree.people).length;
+  const unionCount = Object.keys(tree.unions).length;
+  return `${tree.treeTitle || ''}|${peopleCount}|${unionCount}|${tree.updatedAt || ''}`;
+}
+
+export interface ShareMetaState {
+  lastSharedId?: string;
+  lastSharedSignature?: string;
+  dismissedUpdateForSig?: string;
+  lastSeenInboxAt?: number;
+}
+
+const SHARE_META_KEY = 'family_tree_v1_share_meta';
+export function loadShareMeta(): ShareMetaState {
+  try {
+    const raw = localStorage.getItem(SHARE_META_KEY);
+    return raw ? (JSON.parse(raw) as ShareMetaState) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveShareMeta(patch: Partial<ShareMetaState>): ShareMetaState {
+  const next = { ...loadShareMeta(), ...patch };
+  try {
+    localStorage.setItem(SHARE_META_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
+}

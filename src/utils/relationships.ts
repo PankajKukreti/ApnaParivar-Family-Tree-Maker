@@ -123,6 +123,22 @@ export function describeRelationship(
   };
 }
 
+/** Concise label relative to a pinned "Me" person (e.g. "You", "Father", "Your grandfather"). */
+export function getShortRelationLabel(
+  data: FamilyTreeData,
+  meId: string | null | undefined,
+  targetId: string
+): string {
+  if (!meId || !data.people[meId] || !data.people[targetId]) return '';
+  if (meId === targetId) return 'You';
+  const res = describeRelationship(data, meId, targetId);
+  if (!res || res.title === 'Not yet linked' || res.title === 'Extended Family') return '';
+  if (res.title === 'Father' || res.title === 'Mother') return res.title;
+  const clean = res.title.replace(/\s*\([^)]*\)/g, '').trim();
+  if (!clean || clean === 'Relative') return '';
+  return `Your ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`;
+}
+
 export interface FamilyDateEvent {
   person: Person;
   type: 'birthday' | 'remembrance';

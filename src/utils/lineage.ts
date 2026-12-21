@@ -127,7 +127,15 @@ export function getInitials(name: string): string {
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
 }
 
+/** True when a person's name is blank or an unknown placeholder (never show "Late Mrs. Not Known") */
+export function isUnknownName(name: string): boolean {
+  const clean = (name || '').trim();
+  if (!clean) return true;
+  return /^(not\s*known|unknown|unnamed|n\/?a|\?+|—|-+)$/i.test(clean);
+}
+
 export function formatFullName(person: Person): string {
+  if (isUnknownName(person.name)) return 'Not Known';
   const latePrefix = person.isLate ? 'Late ' : '';
   const titlePrefix = person.title ? `${person.title} ` : '';
   return `${latePrefix}${titlePrefix}${person.name}`.trim();
@@ -173,7 +181,7 @@ export function getSpouseSummary(data: FamilyTreeData, personId: string): string
     .map((u) => {
       const spId = getSpouseId(u, personId);
       const sp = spId ? data.people[spId] : null;
-      return sp ? sp.name : '';
+      return sp ? (isUnknownName(sp.name) ? 'Not Known' : sp.name) : '';
     })
     .filter(Boolean);
   if (names.length === 0) return '';

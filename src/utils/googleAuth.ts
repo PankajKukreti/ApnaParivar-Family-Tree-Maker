@@ -61,6 +61,11 @@ export function getSignedInUid(): string | null {
   return auth?.currentUser?.uid ?? null;
 }
 
+/** Signed-in user email (lowercase), or null */
+export function getSignedInEmail(): string | null {
+  return auth?.currentUser?.email?.toLowerCase() ?? null;
+}
+
 export const GOOGLE_WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
   'https://www.googleapis.com/auth/spreadsheets',
@@ -116,6 +121,16 @@ export async function signInWithGoogle(): Promise<{ user: User; accessToken: str
   } finally {
     isSigningIn = false;
   }
+}
+
+export async function signInViewerWithGoogle(): Promise<User> {
+  if (!auth) {
+    throw new Error('Google sign-in is not configured on this copy yet.');
+  }
+  const viewerProvider = new GoogleAuthProvider();
+  viewerProvider.setCustomParameters({ prompt: 'select_account' });
+  const result = await signInWithPopup(auth, viewerProvider);
+  return result.user;
 }
 
 export function getGoogleAccessToken(): string | null {

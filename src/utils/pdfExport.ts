@@ -11,6 +11,7 @@ import {
   COMPACT_CARDS,
   BIG_FAMILY_SIZE,
   formatFullName,
+  isUnknownName,
 } from './lineage';
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
 import { loadPreparedFor } from './storage';
@@ -24,6 +25,18 @@ export function getPdfFilename(data: FamilyTreeData, lineOfName: string | null, 
   const name = sanitizePdfFilename(getPdfTitle(data, lineOfName).replace(/'s line$/, 's line'));
   return paper === 'a3' ? name.replace(/\.pdf$/, '-A3.pdf') : name;
 }
+/** Generate a fresh random easy-to-read password for PDF protection */
+export function generatePdfPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const rnd = crypto.getRandomValues(new Uint8Array(8));
+  let s = '';
+  for (let i = 0; i < rnd.length; i++) {
+    s += chars[rnd[i] % chars.length];
+    if (i === 3) s += '-';
+  }
+  return `AP-${s}`;
+}
+
 /** Live app address (used for the header link and the QR code) */
 export function getAppUrl(): string {
   return typeof window !== 'undefined' && window.location.origin.startsWith('http')
@@ -163,24 +176,10 @@ function buildEditorialRows(
     .map(Number)
     .sort((a, b) => a - b);
 
-  const refById: Record<string, string> = {};
-  const toAlpha = (index: number): string => {
-    let n = index;
-    let out = '';
-    do {
-      out = String.fromCharCode(65 + (n % 26)) + out;
-      n = Math.floor(n / 26) - 1;
-    } while (n >= 0);
-    return out;
-  };
-
   const rows: EditorialRow[] = sortedGens.map((gen) => {
     const people = (byGen[gen] || []).sort(
       (a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name)
     );
-    people.forEach((p, idx) => {
-      refById[p.id] = `${gen}${toAlpha(idx)}`;
-    });
     return {
       gen,
       title: selection.rowLabelByGen[gen]?.title || `${ordinal(gen)} Generation`,
@@ -189,9 +188,6 @@ function buildEditorialRows(
       people,
     };
   });
-
-  // Expose ref map cleanly via return augmentation below
-  (rows as EditorialRow[] & { refById?: Record<string, string> }).refById = refById;
 
   const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
   const pdfTitle = getPdfTitle(data, selectedPerson ? selectedPerson.name : null);
@@ -208,9 +204,10 @@ export async function downloadFamilyTreePdf(
   generations: Record<string, number>,
   selection: SelectionContext,
   scope: 'full' | 'direct',
-  paper: 'a4' | 'a3' = 'a4'
+  paper: 'a4' | 'a3' = 'a4',
+  pdfPassword?: string | null
 ): Promise<{ filename: string; pageCount: number }> {
-  const built = await buildFamilyTreePdf(data, generations, selection, scope, paper);
+  const built = await buildFamilyTreePdf(data, generations, selection, scope, paper, pdfPassword);
   built.doc.save(built.filename);
   return { filename: built.filename, pageCount: built.pageCount };
 }
@@ -221,7 +218,8 @@ export async function buildFamilyTreePdf(
   generations: Record<string, number>,
   selection: SelectionContext,
   scope: 'full' | 'direct',
-  paper: 'a4' | 'a3' = 'a4'
+  paper: 'a4' | 'a3' = 'a4',
+  pdfPassword?: string | null
 ): Promise<{ doc: jsPDF; filename: string; pageCount: number }> {
   const { pdfTitle, rows, totalCount } = buildEditorialRows(data, generations, selection, scope);
   // Compact list (2 readable lines per person, no photo) for big families or "Names only" view
@@ -259,7 +257,7 @@ export async function buildFamilyTreePdf(
     })
   );
 
-  // One QR code (on the last page) pointing to the live ApnaParivar app
+  // Generate QR code once (used in every page footer AND larger on the last promo page)
   const appUrl = getAppUrl();
   const appUrlShort = appUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
   let bigQrDataUrl: string | null = null;
@@ -273,11 +271,28 @@ export async function buildFamilyTreePdf(
     bigQrDataUrl = null;
   }
 
+  // Always lock editing & copying while keeping printing allowed; optionally require an open password.
+  const ownerPassword = generatePdfPassword() + '-' + generatePdfPassword();
+  const userPassword = (pdfPassword || '').trim();
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
     format: paper,
     compress: true,
+    encryption: {
+      userPassword,
+      ownerPassword,
+      userPermissions: ['print'],
+    },
+  });
+
+  // Hidden provenance mark read by PDF viewers & AI tools ("Made with ApnaParivar + link")
+  doc.setProperties({
+    title: pdfTitle,
+    subject: `Made with ApnaParivar · ${appUrl}`,
+    author: 'ApnaParivar Family Tree Maker',
+    keywords: `ApnaParivar, Family Tree, Made with ApnaParivar, ${appUrl}`,
+    creator: `Made with ApnaParivar (${appUrl})`,
   });
 
   const pageW = doc.internal.pageSize.getWidth(); // 297mm
@@ -289,9 +304,6 @@ export async function buildFamilyTreePdf(
     day: 'numeric',
     year: 'numeric',
   });
-
-  const refById: Record<string, string> =
-    (rows as EditorialRow[] & { refById?: Record<string, string> }).refById || {};
 
   // Grid & real measured vertical metrics (guaranteed zero overlap!)
   const COLS = compact ? (paper === 'a3' ? 6 : 4) : paper === 'a3' ? 4 : 3;
@@ -361,33 +373,69 @@ export async function buildFamilyTreePdf(
     .filter(Boolean)
     .slice(0, 4);
 
+  const drawWatermark = () => {
+    const anyDoc = doc as jsPDF & {
+      saveGraphicsState?: () => void;
+      restoreGraphicsState?: () => void;
+      setGState?: (gs: unknown) => void;
+      GState?: new (opts: { opacity: number }) => unknown;
+    };
+    const hasGState =
+      typeof anyDoc.saveGraphicsState === 'function' &&
+      typeof anyDoc.restoreGraphicsState === 'function' &&
+      typeof anyDoc.setGState === 'function' &&
+      typeof anyDoc.GState === 'function';
+    if (hasGState) {
+      anyDoc.saveGraphicsState!();
+      anyDoc.setGState!(new anyDoc.GState!({ opacity: 0.085 }));
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(paper === 'a3' ? 76 : 56);
+    doc.setTextColor(hasGState ? 28 : 226, hasGState ? 25 : 224, hasGState ? 23 : 219);
+    doc.text('ApnaParivar', pageW / 2, pageH / 2 + 12, { align: 'center', angle: 26 });
+    if (hasGState) {
+      anyDoc.restoreGraphicsState!();
+    }
+  };
+
   const drawFooter = () => {
     doc.setDrawColor(214, 211, 205);
     doc.setLineWidth(0.2);
-    doc.line(marginX, pageH - 12, pageW - marginX, pageH - 12);
+    doc.line(marginX, pageH - 12.6, pageW - marginX, pageH - 12.6);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.1);
-    doc.setTextColor(120, 116, 108);
-    doc.text(`Edition ${editionDate}  ·  ${totalCount} Members  ·  Made by Pankaj Kukreti`, marginX, pageH - 6);
-
-    // "Chart prepared for" details (Settings) — small, right side of the footer, left of the QR code
-    if (preparedForLines.length > 0) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(5.8);
-      doc.setTextColor(87, 83, 78);
-      const blockRight = pageW - marginX;
-      const lineH = 2.3;
-      const startY = pageH - 2.6 - (preparedForLines.length - 1) * lineH;
-      preparedForLines.forEach((ln, i) => {
-        doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
-        doc.text(truncateText(doc, ln, 110), blockRight, startY + i * lineH, { align: 'right' });
-      });
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.1);
-      doc.setTextColor(120, 116, 108);
+    const qrSize = 9.2;
+    const qrX = pageW - marginX - qrSize;
+    const qrY = pageH - 10.9;
+    if (bigQrDataUrl) {
+      doc.addImage(bigQrDataUrl, 'PNG', qrX, qrY, qrSize, qrSize);
     }
 
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.9);
+    doc.setTextColor(115, 110, 102);
+    doc.text(
+      `Edition ${editionDate}  ·  ${totalCount} Members  ·  Made by Pankaj Kukreti  ·  ${appUrlShort}`,
+      marginX,
+      pageH - 7.1
+    );
+    // Tiny invisible AI-readable provenance line
+    doc.setFontSize(1);
+    doc.setTextColor(255, 255, 255);
+    doc.text(`Made with ApnaParivar ${appUrl}`, marginX, pageH - 1.2);
+
+    // "Chart prepared for" details (Settings) — right side, cleanly left of the QR code
+    if (preparedForLines.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.6);
+      doc.setTextColor(87, 83, 78);
+      const blockRight = bigQrDataUrl ? qrX - 3.2 : pageW - marginX;
+      const lineH = 2.2;
+      const startY = pageH - 3.1 - (preparedForLines.length - 1) * lineH;
+      preparedForLines.forEach((ln, i) => {
+        doc.setFont('helvetica', i === 0 ? 'bold' : 'normal');
+        doc.text(truncateText(doc, ln, 96), blockRight, startY + i * lineH, { align: 'right' });
+      });
+    }
   };
 
   // Pre-paginate sections into exact A4 slices (splits huge generations cleanly across pages!)
@@ -523,11 +571,11 @@ export async function buildFamilyTreePdf(
             .filter((u) => u.partnerIds.length === 2 && u.partnerIds.includes(p.id))
             .map((u) => data.people[u.partnerIds.find((pid) => pid !== p.id)!])
             .filter(Boolean)
-            .map((sp) => `${sp!.isLate ? 'Late ' : ''}${sp!.name}`)
+            .map((sp) => (isUnknownName(sp!.name) ? 'Not Known' : `${sp!.isLate ? 'Late ' : ''}${sp!.name}`))
             .join(', ');
           const spouseWord = p.gender === 'female' ? 'Husband' : 'Wife';
           const partsC: string[] = [];
-          if (parentC) partsC.push(`${relC} ${parentC.name}`);
+          if (parentC) partsC.push(`${relC} ${isUnknownName(parentC.name) ? 'Not Known' : parentC.name}`);
           if (spouseNames) partsC.push(`${spouseNames.includes(',') ? (p.gender === 'female' ? 'Husbands' : 'Wives') : spouseWord}: ${spouseNames}`);
           if (p.hometown) partsC.push(p.hometown);
           const lifeC = getLifespanText(p);
@@ -564,15 +612,16 @@ export async function buildFamilyTreePdf(
         const [gr, gg, gb] = genColor(row.gen);
         doc.setFillColor(gr, gg, gb);
         doc.circle(textX - 1.6, ey + 3.25, 0.7, 'F');
+        const unknownPerson = isUnknownName(p.name);
         const prefixParts: string[] = [];
         prefixParts.push(row.title.toUpperCase());
-        if (p.isLate) prefixParts.push('LATE');
-        if (p.title) prefixParts.push(p.title.toUpperCase());
+        if (!unknownPerson && p.isLate) prefixParts.push('LATE');
+        if (!unknownPerson && p.title) prefixParts.push(p.title.toUpperCase());
         const prefixLine = prefixParts.join(' · ');
         if (prefixLine) {
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(6);
-          doc.setTextColor(p.isLate ? 153 : 100, p.isLate ? 75 : 106, p.isLate ? 75 : 98);
+          doc.setTextColor(!unknownPerson && p.isLate ? 153 : 100, !unknownPerson && p.isLate ? 75 : 106, !unknownPerson && p.isLate ? 75 : 98);
           doc.text(prefixLine, textX, ey + 4);
         }
 
@@ -581,7 +630,7 @@ export async function buildFamilyTreePdf(
         doc.setFontSize(11.3);
         doc.setTextColor(28, 25, 23);
         const nameY = prefixLine ? ey + 8.9 : ey + 6.9;
-        const displayName = p.nickname ? `${p.name} (${p.nickname})` : p.name;
+        const displayName = unknownPerson ? 'Not Known' : p.nickname ? `${p.name} (${p.nickname})` : p.name;
         doc.text(truncateText(doc, displayName, maxTextW), textX, nameY);
 
         // Line 3: Explicit parent lineage link (so readers ALWAYS know whose child this person is!)
@@ -641,6 +690,7 @@ export async function buildFamilyTreePdf(
       }
     });
 
+    drawWatermark();
     drawFooter();
   });
 
@@ -711,6 +761,7 @@ export async function buildFamilyTreePdf(
       doc.text('Made by Pankaj Kukreti', qx + qrSize / 2, qy + qrSize + 20, { align: 'center' });
     }
   }
+  drawWatermark();
   drawFooter();
 
   const filename = getPdfFilename(data, scope === 'direct' && selection.selectedId ? data.people[selection.selectedId]?.name || null : null, paper);
