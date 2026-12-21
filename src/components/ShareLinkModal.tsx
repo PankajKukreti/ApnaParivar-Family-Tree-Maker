@@ -1,46 +1,78 @@
 import { useEffect, useState } from 'react';
+import { Mail, MessageCircle } from 'lucide-react';
 import { FamilyTreeData } from '../types/family';
 import { ModalFrame } from './Modals';
 import {
+  CopyRequest,
+  MyShareSummary,
   ShareComment,
   ShareNotReadyError,
+  approveCopyRequest,
+  declineCopyRequest,
   deleteComment,
   deleteShare,
+  getOwnerNewInboxCounts,
   getShareUrl,
+  isGenericTreeTitle,
   listComments,
+  listCopyRequests,
   listMyShares,
+  parseAllowedEmails,
   saveShare,
 } from '../utils/shareStore';
+import { loadShareMeta, saveShareMeta } from '../utils/storage';
 
 interface ShareLinkModalProps {
   data: FamilyTreeData;
   preparedFor: string;
   isSignedIn: boolean;
+  initialEditShareId?: string | null;
+  onRenameTreeTitle?: (nextTitle: string) => void;
+  onShareSaved?: (shareId: string) => void;
+  onInboxSeen?: () => void;
   onSignIn: () => Promise<unknown>;
   onClose: () => void;
 }
 
-type MyShare = { id: string; title: string; peopleCount: number; updatedAt: number; downloadAllowed: boolean };
-
-/** Owner side: create / update / stop private view-only links and read viewers' comments */
-export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClose }: ShareLinkModalProps) {
-  const [shares, setShares] = useState<MyShare[]>([]);
+/** Owner side: create / update / stop private view-only links, invite emails, approve/decline copy requests, and read comments */
+export function ShareLinkModal({
+  data,
+  preparedFor,
+  isSignedIn,
+  initialEditShareId = null,
+  onRenameTreeTitle,
+  onShareSaved,
+  onInboxSeen,
+  onSignIn,
+  onClose,
+}: ShareLinkModalProps) {
+  const [shares, setShares] = useState<MyShareSummary[]>([]);
+  const [newByShare, setNewByShare] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null); // null = new link
+  const [editingId, setEditingId] = useState<string | null>(initialEditShareId);
+  const [titleDraft, setTitleDraft] = useState(isGenericTreeTitle(data.treeTitle) ? '' : data.treeTitle);
   const [viewPw, setViewPw] = useState('');
   const [downloadPw, setDownloadPw] = useState('');
+  const [emailsInput, setEmailsInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [doneLink, setDoneLink] = useState<{ url: string; note: string } | null>(null);
+  const [doneLink, setDoneLink] = useState<{ url: string; note: string; emails: string[] } | null>(null);
   const [openComments, setOpenComments] = useState<string | null>(null);
   const [comments, setComments] = useState<ShareComment[]>([]);
+  const [copyReqs, setCopyReqs] = useState<CopyRequest[]>([]);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
+
+  const needsFamilyName = !editingId && isGenericTreeTitle(data.treeTitle);
 
   const refresh = async () => {
     setLoading(true);
     setError(null);
     try {
-      setShares(await listMyShares());
+      const list = await listMyShares();
+      setShares(list);
+      const lastSeen = loadShareMeta().lastSeenInboxAt || 0;
+      const counts = await getOwnerNewInboxCounts(list, lastSeen);
+      setNewByShare(counts.byShareId);
     } catch (e) {
       setError(
         e instanceof ShareNotReadyError
@@ -60,33 +92,48 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
     try {
       await navigator.clipboard.writeText(text);
     } catch {
-      /* the link stays visible to copy by hand */
+      /* link stays visible to copy by hand */
     }
   };
 
   const viewPwOk = viewPw.trim().length >= 6;
   const downloadPwOk = downloadPw.trim() === '' || downloadPw.trim().length >= 6;
+  const effectiveTitle = (needsFamilyName ? titleDraft.trim() : data.treeTitle || '').trim();
+  const titleOk = !needsFamilyName || effectiveTitle.length >= 2;
+  const parsedEmails = parseAllowedEmails(emailsInput);
 
   const handleSave = async () => {
-    if (!viewPwOk || !downloadPwOk) return;
+    if (!viewPwOk || !downloadPwOk || !titleOk) return;
     setBusy(true);
     setError(null);
     try {
+      let nextTree = data;
+      if (needsFamilyName && effectiveTitle) {
+        const finalTitle = /family tree/i.test(effectiveTitle) ? effectiveTitle : `${effectiveTitle} Family Tree`;
+        onRenameTreeTitle?.(finalTitle);
+        nextTree = { ...data, treeTitle: finalTitle };
+      }
       const { id, photosRemoved } = await saveShare({
         existingId: editingId,
-        tree: data,
+        tree: nextTree,
         preparedFor,
         viewPassword: viewPw.trim(),
         downloadPassword: downloadPw.trim() || null,
+        allowedEmails: parsedEmails,
       });
       const url = getShareUrl(id);
       await copy(url);
+      onShareSaved?.(id);
       setDoneLink({
         url,
-        note: `${editingId ? 'Link updated' : 'Link created'} and copied.${photosRemoved ? ' Photos were left out because the tree is large.' : ''}`,
+        emails: parsedEmails,
+        note: `${editingId ? 'Link updated' : 'Link created'} and copied.${
+          photosRemoved ? ' Photos were left out because the tree is large.' : ''
+        } Private notes like “Check:” were automatically left out.`,
       });
       setViewPw('');
       setDownloadPw('');
+      setEmailsInput('');
       setEditingId(null);
       void refresh();
     } catch (e) {
@@ -100,18 +147,41 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
     }
   };
 
-  const showComments = async (id: string) => {
+  const showInbox = async (id: string) => {
     if (openComments === id) {
       setOpenComments(null);
       return;
     }
     setOpenComments(id);
     setComments([]);
+    setCopyReqs([]);
     try {
-      setComments(await listComments(id));
+      const [cList, rList] = await Promise.all([listComments(id), listCopyRequests(id)]);
+      setComments(cList);
+      setCopyReqs(rList);
+      saveShareMeta({ lastSeenInboxAt: Date.now() });
+      setNewByShare((prev) => ({ ...prev, [id]: rList.filter((r) => r.status === 'pending').length }));
+      onInboxSeen?.();
     } catch {
-      setError('Could not load comments right now.');
+      setError('Could not load comments and requests right now.');
     }
+  };
+
+  const openGmailInvite = (url: string, emails: string[]) => {
+    const subject = encodeURIComponent(`${data.treeTitle || 'Family Tree'} — Private view link`);
+    const body = encodeURIComponent(
+      `Here is our private family tree link on ApnaParivar:\n${url}\n\n${
+        emails.length > 0 ? 'Sign in with your invited Google email, then enter the password I will send separately.' : 'Enter the password I will send you separately.'
+      }`
+    );
+    window.open(`https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(emails.join(','))}&su=${subject}&body=${body}`, '_blank');
+  };
+
+  const openWhatsAppInvite = (url: string) => {
+    const text = encodeURIComponent(
+      `Here is our private family tree link on ApnaParivar:\n${url}\n(I will send the password separately.)`
+    );
+    window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
   const input =
@@ -141,6 +211,25 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
               <p className="font-semibold">
                 {editingId ? 'Update this link with the current tree' : `New link for “${data.treeTitle || 'Family Tree'}”`}
               </p>
+
+              {needsFamilyName && (
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium">
+                    Family name <span className="text-[#991B1B]">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    placeholder="e.g. Dhyani Family Tree"
+                    className={input}
+                  />
+                  <span className="text-[11px] text-[#66635E]">
+                    Give your tree a family name before creating a share link.
+                  </span>
+                </label>
+              )}
+
               <label className="block space-y-1">
                 <span className="text-xs font-medium">
                   View password <span className="text-[#991B1B]">*</span>
@@ -155,6 +244,7 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
                 />
                 {viewPw && !viewPwOk && <span className="text-[11px] text-[#991B1B]">Use at least 6 characters.</span>}
               </label>
+
               <label className="block space-y-1">
                 <span className="text-xs font-medium">Download password (optional)</span>
                 <input
@@ -169,10 +259,28 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
                   <span className="text-[11px] text-[#991B1B]">Use at least 6 characters, or leave it empty.</span>
                 )}
               </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium">Invite by email (optional, extra to the password)</span>
+                <input
+                  type="text"
+                  value={emailsInput}
+                  onChange={(e) => setEmailsInput(e.target.value)}
+                  placeholder="e.g. ravi@gmail.com, meera@gmail.com"
+                  autoComplete="off"
+                  className={input}
+                />
+                <span className="text-[11px] text-[#66635E]">
+                  {parsedEmails.length > 0
+                    ? `${parsedEmails.length} invited — they sign in with Google AND enter the view password.`
+                    : 'Leave blank if anyone with the link and password can view.'}
+                </span>
+              </label>
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={!viewPwOk || !downloadPwOk || busy}
+                  disabled={!viewPwOk || !downloadPwOk || !titleOk || busy}
                   onClick={() => void handleSave()}
                   className="min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
                 >
@@ -181,22 +289,25 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
                 {editingId && (
                   <button
                     type="button"
-                    onClick={() => setEditingId(null)}
+                    onClick={() => {
+                      setEditingId(null);
+                      setEmailsInput('');
+                    }}
                     className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] text-sm cursor-pointer"
                   >
                     Cancel
                   </button>
                 )}
-                {!viewPwOk && <span className="text-[11px] text-[#66635E]">Enter a view password to continue.</span>}
               </div>
+
               <p className="text-[11px] text-[#66635E] leading-snug">
-                Send the password separately from the link (for example, the link on WhatsApp and the password by call).
-                Passwords cannot be recovered — if one is forgotten, update the link with a new password.
+                Private notes starting with “Check:” or “Unconfirmed” are never shared. Send the password separately from
+                the link (e.g. link on WhatsApp/Gmail, password by call).
               </p>
             </div>
 
             {doneLink && (
-              <div className="rounded-2xl bg-[#F2F8F4] border border-[#CBE0D1] p-4 space-y-2">
+              <div className="rounded-2xl bg-[#F2F8F4] border border-[#CBE0D1] p-4 space-y-2.5">
                 <p className="text-xs font-semibold text-[#14532D]">{doneLink.note}</p>
                 <div className="flex items-center gap-2">
                   <input readOnly value={doneLink.url} className={`${input} text-xs`} onFocus={(e) => e.target.select()} />
@@ -206,6 +317,24 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
                     className="min-h-[40px] px-3 rounded-xl border border-[#CBE0D1] bg-white text-xs font-medium cursor-pointer"
                   >
                     Copy
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openGmailInvite(doneLink.url, doneLink.emails)}
+                    className="min-h-[36px] px-3 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-[#14532D]" />
+                    Open Gmail
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWhatsAppInvite(doneLink.url)}
+                    className="min-h-[36px] px-3 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[#14532D]" />
+                    Send on WhatsApp
                   </button>
                 </div>
               </div>
@@ -222,84 +351,151 @@ export function ShareLinkModal({ data, preparedFor, isSignedIn, onSignIn, onClos
               {!loading && shares.length === 0 && !error && (
                 <p className="text-xs text-[#66635E]">No links yet.</p>
               )}
-              {shares.map((s) => (
-                <div key={s.id} className="rounded-2xl border border-[#E5E5E0] p-3 space-y-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold">{s.title}</span>
-                    <span className="text-[11px] text-[#66635E]">
-                      {s.peopleCount} people · updated {new Date(s.updatedAt).toLocaleDateString()} ·{' '}
-                      {s.downloadAllowed ? 'download with password' : 'no download'}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={() => void copy(getShareUrl(s.id))} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                      Copy link
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(s.id);
-                        setDoneLink(null);
-                      }}
-                      className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
-                    >
-                      Update with this tree / new password
-                    </button>
-                    <button type="button" onClick={() => void showComments(s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                      {openComments === s.id ? 'Hide comments' : 'Comments'}
-                    </button>
-                    {confirmStop === s.id ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteShare(s.id).catch(() => setError('Could not stop this link right now.'));
-                            setConfirmStop(null);
-                            void refresh();
-                          }}
-                          className="min-h-[36px] px-3 rounded-lg bg-[#991B1B] text-white text-xs cursor-pointer"
-                        >
-                          Yes, stop sharing
-                        </button>
-                        <button type="button" onClick={() => setConfirmStop(null)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <button type="button" onClick={() => setConfirmStop(s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#FECACA] text-[#991B1B] text-xs cursor-pointer">
-                        Stop sharing
+              {shares.map((s) => {
+                const badgeCount = newByShare[s.id] || 0;
+                const shareUrl = getShareUrl(s.id);
+                return (
+                  <div key={s.id} className="rounded-2xl border border-[#E5E5E0] p-3 space-y-2">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-semibold flex items-center gap-2">
+                        {s.title}
+                        {badgeCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#14532D] text-white text-[10.5px] font-semibold">
+                            {badgeCount} new
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[11px] text-[#66635E]">
+                        {s.peopleCount} people · {s.downloadAllowed ? 'download with password' : 'no download'}
+                        {s.allowedEmails.length > 0 ? ` · ${s.allowedEmails.length} email${s.allowedEmails.length === 1 ? '' : 's'}` : ''}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => void copy(shareUrl)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
+                        Copy link
                       </button>
-                    )}
-                  </div>
-                  {openComments === s.id && (
-                    <div className="space-y-2 pt-1">
-                      {comments.length === 0 && <p className="text-xs text-[#66635E]">No comments yet.</p>}
-                      {comments.map((c) => (
-                        <div key={c.id} className="rounded-xl bg-[#F7F7F5] px-3 py-2">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-xs font-semibold">
-                              {c.name || 'Someone'}
-                              {c.personName ? <span className="font-normal text-[#66635E]"> · about {c.personName}</span> : null}
-                            </span>
-                            <span className="text-[10.5px] text-[#66635E]">{new Date(c.createdAt).toLocaleString()}</span>
-                          </div>
-                          <p className="text-[13px] mt-1 whitespace-pre-wrap">{c.message}</p>
+                      <button type="button" onClick={() => openGmailInvite(shareUrl, s.allowedEmails)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
+                        Gmail
+                      </button>
+                      <button type="button" onClick={() => openWhatsAppInvite(shareUrl)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
+                        WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(s.id);
+                          setEmailsInput(s.allowedEmails.join(', '));
+                          setDoneLink(null);
+                        }}
+                        className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
+                      >
+                        Update
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void showInbox(s.id)}
+                        className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
+                      >
+                        {openComments === s.id ? 'Hide inbox' : badgeCount > 0 ? `Inbox (${badgeCount} new)` : 'Comments & requests'}
+                      </button>
+                      {confirmStop === s.id ? (
+                        <>
                           <button
                             type="button"
                             onClick={async () => {
-                              await deleteComment(s.id, c.id).catch(() => undefined);
-                              setComments((list) => list.filter((x) => x.id !== c.id));
+                              await deleteShare(s.id).catch(() => setError('Could not stop this link right now.'));
+                              setConfirmStop(null);
+                              void refresh();
                             }}
-                            className="mt-1 text-[11px] text-[#66635E] hover:text-[#991B1B] cursor-pointer"
+                            className="min-h-[36px] px-3 rounded-lg bg-[#991B1B] text-white text-xs cursor-pointer"
                           >
-                            Delete
+                            Yes, stop sharing
                           </button>
-                        </div>
-                      ))}
+                          <button type="button" onClick={() => setConfirmStop(null)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => setConfirmStop(s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#FECACA] text-[#991B1B] text-xs cursor-pointer">
+                          Stop sharing
+                        </button>
+                      )}
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {openComments === s.id && (
+                      <div className="space-y-2.5 pt-2 border-t border-[#EFECE6]">
+                        {copyReqs.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">Copy requests</p>
+                            {copyReqs.map((r) => (
+                              <div key={r.id} className="rounded-xl bg-[#F4F8F5] border border-[#DCE8E0] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold truncate">{r.name}</p>
+                                  <p className="text-[11px] text-[#57534E] truncate">{r.email}</p>
+                                </div>
+                                {r.status === 'approved' ? (
+                                  <span className="text-[11px] font-semibold text-[#14532D]">Approved</span>
+                                ) : (
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        await approveCopyRequest(s.id, r.id).catch(() => setError('Could not approve right now.'));
+                                        setCopyReqs((list) => list.map((x) => (x.id === r.id ? { ...x, status: 'approved' } : x)));
+                                      }}
+                                      className="min-h-[32px] px-3 rounded-lg bg-[#14532D] text-white text-xs font-medium cursor-pointer"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        await declineCopyRequest(s.id, r.id).catch(() => undefined);
+                                        setCopyReqs((list) => list.filter((x) => x.id !== r.id));
+                                      }}
+                                      title="Removes quietly without notifying them"
+                                      className="min-h-[32px] px-3 rounded-lg border border-[#E5E5E0] bg-white text-xs text-[#57534E] cursor-pointer"
+                                    >
+                                      Decline
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">Comments</p>
+                          {comments.length === 0 && <p className="text-xs text-[#66635E]">No comments yet.</p>}
+                          {comments.map((c) => (
+                            <div key={c.id} className="rounded-xl bg-[#F7F7F5] px-3 py-2">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-xs font-semibold">
+                                  {c.name || 'Someone'}
+                                  {c.personName ? <span className="font-normal text-[#66635E]"> · about {c.personName}</span> : null}
+                                </span>
+                                <span className="text-[10.5px] text-[#66635E]">{new Date(c.createdAt).toLocaleString()}</span>
+                              </div>
+                              <p className="text-[13px] mt-1 whitespace-pre-wrap">{c.message}</p>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deleteComment(s.id, c.id).catch(() => undefined);
+                                  setComments((list) => list.filter((x) => x.id !== c.id));
+                                }}
+                                className="mt-1 text-[11px] text-[#66635E] hover:text-[#991B1B] cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         )}
