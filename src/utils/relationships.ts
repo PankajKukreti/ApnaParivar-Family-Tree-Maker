@@ -136,7 +136,7 @@ export function getShortRelationLabel(
   if (res.title === 'Father' || res.title === 'Mother') return res.title;
   const clean = res.title.replace(/\s*\([^)]*\)/g, '').trim();
   if (!clean || clean === 'Relative') return '';
-  return `Your ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`;
+  return `Your ${clean.toLowerCase()}`;
 }
 
 export interface FamilyDateEvent {
