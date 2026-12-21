@@ -112,3 +112,36 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 - Forgotten passwords cannot be recovered — the owner updates the link with a new password.
 - Firestore security rules live in `firestore.rules`; publish them in the Firebase console after any change.
 
+---
+
+## Decisions added 21 Dec 2026 — v8 (approved overrides noted)
+
+### Confirmed overrides to v6/v7
+1. **PDF QR code on every page footer** *(overrides v6 "No small QR on other pages")*: Every PDF page footer includes a small QR code + short app link **and** the last page keeps the large promotional QR code.
+2. **One `☰` Menu everywhere** *(overrides v6 separate top-right Settings + bottom-right floating `?`)*: Desktop, mobile, and view-only share links all use the same calm slide-out `☰` Menu with identical sections in the same order; Quick Start Guide and FAQ live quietly at the bottom of Help & Guide.
+3. **Email sharing + password together**: Invited email viewers sign in with Google (matching `allowedEmails`) **and** still enter the view password so end-to-end AES-256-GCM encryption remains intact.
+
+### Mobile rules
+- **Search highlights:** Searching on mobile scrolls to and highlights the person's name instead of opening the profile (and never pops up the comment box on view-only links).
+- **First tap highlights:** Tapping a person on mobile highlights their line and greys out the rest, opening a calm bottom sheet offering **View profile**, **Show their line**, and **This is me** (plus **Comment** on view-only links).
+- **Bottom sheets:** Popups on phones open as bottom sheets within thumb reach.
+- **Step-by-step Back button:** Phone Back closes one overlay at a time (modal → menu → profile → bottom sheet → selection) and only asks **"Leave ApnaParivar?"** on the home screen.
+- **Sticky generation name:** The current generation name stays visible while scrolling on mobile.
+- **Tappable parents:** `"Son of …"` / `"Daughter of …"` jumps straight to the parent.
+- **Pin yourself & My line:** **This is me** works on mobile, desktop, and view-only links with a **Me** quick-jump button, relative labels (**"You"**, **"Father"**, **"Your grandfather"**), and a **My line / Everyone** switch on mobile defaulting to **My line** once pinned.
+- **Same Download / Print flow everywhere:** Mobile opens the same real PDF preview (`PrintPreviewModal`) as desktop, with PDF as the main option. On view-only mobile links, Download always asks for the download password every time.
+- **Speed & battery:** Mobile loads the first batch of cards immediately and renders more while scrolling; all photos lazy-load (`loading="lazy" decoding="async"`).
+
+### Sharing safety
+- Private notes starting with `"Check:"` or `"Unconfirmed"` are stripped before packing a shared link.
+- Generic titles like `"Family Tree"` prompt for the family name before creating a share link.
+- Email-invited viewers can **Ask for a copy**; owners Approve or silently Decline (declining is never shown as rejected).
+- The `☰` Menu shows an unread **`N new`** badge for new comments and copy requests.
+- When a tree changes after sharing, a calm dismissible bar asks: **"Your tree has changed. Update the shared link?"**
+- View-only links include a **Lock** action that clears the saved password on that device.
+
+### PDF protection & names
+- **Open password:** Shared-link PDFs lock automatically with the link's download password. Inside the owner app, `PrintPreviewModal` starts blank every time with an optional fresh **Generate** (+ Copy) password control.
+- **Print allowed, edit/copy locked:** Anyone who knows the PDF password can print (`userPermissions: ['print']`), while editing and copying stay blocked.
+- **Watermark & hidden mark:** Every PDF page carries a faint diagonal `"ApnaParivar"` watermark across the middle plus hidden provenance metadata (`"Made with ApnaParivar + link"`).
+- **"Not Known":** Unknown names display plainly as `"Not Known"` without `"Late"` or `"Mrs."` prefixes.

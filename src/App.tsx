@@ -15,6 +15,7 @@ import {
   Menu,
   MonitorDown,
   Pencil,
+  Pin,
   Plus,
   Printer,
   Redo2,
@@ -44,11 +45,14 @@ import {
   computeSelectionContext,
   computeTreeLayout,
   formatFullName,
+  getParentIds,
   getUnionsForPerson,
+  isUnknownName,
   normalizeSearchName,
   setCompactCards,
   BIG_FAMILY_SIZE,
 } from './utils/lineage';
+import { getShortRelationLabel } from './utils/relationships';
 import {
   SavedFormDraft,
   clearFormDraft,
@@ -75,7 +79,13 @@ import {
   saveNamesOnly,
   loadPreparedFor,
   savePreparedFor,
+  loadPinnedPersonId,
+  savePinnedPersonId,
+  computeTreeSignature,
+  loadShareMeta,
+  saveShareMeta,
 } from './utils/storage';
+import { getOwnerNewInboxCounts, listMyShares } from './utils/shareStore';
 import { CanvasTool, TreeCanvas } from './components/TreeCanvas';
 import { MemberDrawer } from './components/MemberDrawer';
 import {
@@ -111,8 +121,8 @@ import { MobileTreeView } from './components/MobileTreeView';
 import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
-/** Bump with every release so everyone can see which version is live (shown at the bottom of Settings) */
-const APP_VERSION = 'v7 · 20 Dec 2026';
+/** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
+const APP_VERSION = 'v8 · 21 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -198,6 +208,20 @@ export default function App() {
       return true;
     }
   });
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [pinnedMeId, setPinnedMeId] = useState<string | null>(() => loadPinnedPersonId('main'));
+  const [scrollToPersonRequest, setScrollToPersonRequest] = useState<{
+    personId: string;
+    nonce: number;
+  } | null>(null);
+  const [mobileTapSheetPersonId, setMobileTapSheetPersonId] = useState<string | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [shareInboxCount, setShareInboxCount] = useState(0);
+  const [shareMeta, setShareMeta] = useState(() => loadShareMeta());
+  const [dismissedTreeChanged, setDismissedTreeChanged] = useState(false);
+  const [initialEditShareId, setInitialEditShareId] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -214,6 +238,8 @@ export default function App() {
     mobileMenuOpen: false,
     settingsOpen: false,
     showGuide: false,
+    mobileDrawerOpen: false,
+    mobileTapSheetPersonId: null as string | null,
     selectedId: null as string | null,
   });
 
@@ -285,6 +311,37 @@ export default function App() {
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Silently check for unread comments & copy requests on the owner's shared links
+  useEffect(() => {
+    if (!googleUser) {
+      setShareInboxCount(0);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const shares = await listMyShares();
+        if (cancelled) return;
+        const { totalNew } = await getOwnerNewInboxCounts(
+          shares,
+          loadShareMeta().lastSeenInboxAt ?? 0
+        );
+        if (!cancelled) setShareInboxCount(totalNew);
+      } catch {
+        // Offline or Firestore rules not updated yet — stay quiet
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [googleUser]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -366,7 +423,9 @@ export default function App() {
     Object.keys(data.people).length >= BIG_FAMILY_SIZE ||
     Math.max(0, ...Object.values(generations)) > 4;
   const namesOnly = namesOnlyChoice ?? isBigFamily;
-  setCompactCards(namesOnly);
+  useEffect(() => {
+    setCompactCards(namesOnly);
+  }, [namesOnly]);
   const branchThemes = useMemo(
     () => computeBranchThemes(data, generations),
     [data, generations]
@@ -421,12 +480,47 @@ export default function App() {
     return scored.slice(0, 10).map((x) => x.p);
   }, [data.people, searchQuery]);
 
+  const validPinnedMeId = pinnedMeId && data.people[pinnedMeId] ? pinnedMeId : null;
+  const treeChangedSinceShare = Boolean(
+    googleUser &&
+      shareMeta.lastSharedId &&
+      shareMeta.lastSharedSignature &&
+      !dismissedTreeChanged &&
+      computeTreeSignature(data) !== shareMeta.lastSharedSignature
+  );
+
   // Clicking a person smoothly zooms IN; clearing / Esc smoothly zooms back OUT to fit!
   const focusPerson = useCallback((personId: string | null) => {
     setSelectedId(personId);
     setFocusRequest({ personId, nonce: Date.now() });
-    if (!personId) setDirectLineOnly(false);
+    if (!personId) {
+      setDirectLineOnly(false);
+      setMobileDrawerOpen(false);
+      setMobileTapSheetPersonId(null);
+    }
   }, []);
+
+  const handleTogglePinMe = useCallback(
+    (personId: string) => {
+      const next = pinnedMeId === personId ? null : personId;
+      setPinnedMeId(next);
+      savePinnedPersonId(next, 'main');
+      showNotice(next ? 'Pinned as You — tap Me anytime' : 'Pin removed');
+    },
+    [pinnedMeId, showNotice]
+  );
+
+  const handleGoToMe = useCallback(() => {
+    if (!validPinnedMeId) return;
+    setSelectedId(validPinnedMeId);
+    if (isMobileViewport) {
+      setMobileDrawerOpen(false);
+      setMobileTapSheetPersonId(validPinnedMeId);
+      setScrollToPersonRequest({ personId: validPinnedMeId, nonce: Date.now() });
+    } else {
+      setFocusRequest({ personId: validPinnedMeId, nonce: Date.now() });
+    }
+  }, [validPinnedMeId, isMobileViewport]);
 
   const handleSelectSearch = (personId: string) => {
     setSearchOpen(false);
@@ -452,7 +546,15 @@ export default function App() {
       }
       return next;
     });
-    focusPerson(personId);
+    if (isMobileViewport) {
+      // Mobile search ONLY scrolls to & highlights the name — never opens the profile drawer!
+      setSelectedId(personId);
+      setMobileDrawerOpen(false);
+      setMobileTapSheetPersonId(null);
+      setScrollToPersonRequest({ personId, nonce: Date.now() });
+    } else {
+      focusPerson(personId);
+    }
   };
 
   // Global keyboard shortcuts (disabled while typing in fields)
@@ -526,9 +628,11 @@ export default function App() {
       mobileMenuOpen,
       settingsOpen,
       showGuide,
+      mobileDrawerOpen,
+      mobileTapSheetPersonId,
       selectedId,
     };
-  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, selectedId]);
+  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileDrawerOpen, mobileTapSheetPersonId, selectedId]);
 
   // Smart phone Back button guard: close overlays step-by-step, then ask before exiting
   useEffect(() => {
@@ -553,6 +657,10 @@ export default function App() {
         setConfirmResetInMenu(false);
       } else if (snap.showGuide) {
         setShowGuide(false);
+      } else if (snap.mobileDrawerOpen) {
+        setMobileDrawerOpen(false);
+      } else if (snap.mobileTapSheetPersonId) {
+        setMobileTapSheetPersonId(null);
       } else if (snap.selectedId) {
         focusPerson(null);
       } else {
@@ -1202,6 +1310,7 @@ export default function App() {
               onToggleCollapse={toggleCollapse}
               onOpenGuide={() => setShowGuide(true)}
               onOpenQuickStart={() => setShowQuickStart(true)}
+              hideHelp
               onRenameSubtitle={(text) => {
                 const clean = sanitizeText(text, 120);
                 if (clean === (dataRef.current.treeSubtitle || '')) return;
@@ -1288,7 +1397,19 @@ export default function App() {
             selection={selection}
             isEditMode={isEditMode}
             showDemoBanner={showDemoBanner}
-            onSelectPerson={(id) => focusPerson(id)}
+            topOffsetPx={showDemoBanner ? 84 : 60}
+            pinnedMeId={validPinnedMeId}
+            scrollToPersonRequest={scrollToPersonRequest}
+            onHighlightOnly={(id) => {
+              setSelectedId(id);
+              setMobileDrawerOpen(false);
+              setMobileTapSheetPersonId(id);
+            }}
+            onSelectPerson={(id) => {
+              setSelectedId(id);
+              setMobileDrawerOpen(false);
+              setMobileTapSheetPersonId(id);
+            }}
             onQuickAddParents={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addParents', personId: id }))}
             onQuickAddSpouse={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addSpouse', personId: id }))}
             onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
@@ -1306,9 +1427,14 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] shrink-0 cursor-pointer"
+              className="relative floating-pill w-11 h-11 rounded-full flex items-center justify-center text-[#1C1917] shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
+              {shareInboxCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#14532D] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {shareInboxCount}
+                </span>
+              )}
             </button>
 
             <div className="relative flex-1 min-w-0">
@@ -1400,6 +1526,19 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {validPinnedMeId && (
+              <button
+                type="button"
+                onClick={handleGoToMe}
+                aria-label="Jump to yourself"
+                title="Jump to yourself"
+                className="floating-pill h-11 px-3 rounded-full text-xs font-semibold text-[#14532D] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Pin className="w-3.5 h-3.5" />
+                <span>Me</span>
+              </button>
+            )}
           </div>
 
           {/* Mobile Floating Bottom Bar (< 768px): Balanced Download/Print (left) + Edit Mode (right) */}
@@ -1751,357 +1890,74 @@ export default function App() {
                   </button>
                 )}
 
+                {validPinnedMeId && (
+                  <button
+                    type="button"
+                    onClick={handleGoToMe}
+                    title="Jump to yourself"
+                    aria-label="Jump to yourself"
+                    className="h-9 px-2.5 rounded-full text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <Pin className="w-3.5 h-3.5" />
+                    <span>Me</span>
+                  </button>
+                )}
+
                 <button
                   ref={settingsButtonRef}
                   type="button"
                   onClick={() => {
-                    setSettingsOpen((v) => !v);
-                    setConfirmResetInMenu(false);
-                    setConfirmBackupInMenu(false);
-                    setConfirmBlankInMenu(false);
+                    setMobileMenuOpen(true);
+                    setSettingsOpen(false);
                     setPulseSettingsBtn(false);
                   }}
-                  aria-label="Menu and settings"
-                  aria-expanded={settingsOpen}
-                  title="Menu & Settings"
-                  className={`relative w-9 h-9 rounded-full flex items-center justify-center text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer ${
+                  aria-label="Open menu"
+                  aria-expanded={mobileMenuOpen}
+                  title="Menu"
+                  className={`relative h-9 px-2.5 rounded-full flex items-center justify-center gap-1.5 text-[#1C1917] hover:bg-[#F4F0E8] cursor-pointer ${
                     pulseSettingsBtn ? 'settings-landing-pulse' : ''
                   }`}
                 >
-                  <Settings className="w-4 h-4" />
-                  {isEditMode && openSuggestionsCount > 0 && (
-                    <span
-                      className="w-2 h-2 rounded-full bg-[#14532D] absolute top-1.5 right-1.5"
-                      aria-hidden="true"
-                    />
+                  <Menu className="w-4 h-4" />
+                  <span className="hidden xl:inline text-xs font-medium">Menu</span>
+                  {(shareInboxCount > 0 || (isEditMode && openSuggestionsCount > 0)) && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#14532D] text-white text-[10px] font-bold leading-none tabular-nums">
+                      {shareInboxCount > 0 ? `${shareInboxCount} new` : openSuggestionsCount}
+                    </span>
                   )}
                 </button>
               </div>
 
-              {/* Clean Settings Menu (zero duplicate Download/Print buttons!) */}
-              {settingsOpen && (
-                <div
-                  role="menu"
-                  className="floating-pill absolute top-14 right-0 w-68 rounded-2xl p-2 space-y-1 smooth-500"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setActiveModal({ type: 'shareLink' });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F7F5] cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold text-[#14532D] flex items-center gap-2.5">
-                      <Share2 className="w-4 h-4" />
-                      Share view-only link
-                    </span>
-                    <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
-                      Private link with a password · read comments
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setActiveModal({ type: 'googleSheets' });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F7F5] cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold text-[#14532D] flex items-center gap-2.5">
-                      <Cloud className="w-4 h-4" />
-                      {googleUser ? 'Google Sheets Connected' : 'Connect Google Sheets'}
-                    </span>
-                    <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug truncate">
-                      {googleUser
-                        ? googleUser.email || 'Sync tabs anytime'
-                        : 'Free cloud backup with tabs'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setActiveModal({ type: 'spreadsheetImport' });
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F0E8] cursor-pointer"
-                  >
-                    <span className="text-xs font-medium text-[#1C1917] flex items-center gap-2.5">
-                      <FileSpreadsheet className="w-4 h-4 text-[#44403C]" />
-                      Import from Spreadsheet
-                    </span>
-                    <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
-                      Download template or upload .csv
-                    </span>
-                  </button>
-
-                  {!confirmBackupInMenu ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => setConfirmBackupInMenu(true)}
-                      className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F0E8] cursor-pointer"
-                    >
-                      <span className="text-xs font-medium text-[#1C1917] flex items-center gap-2.5">
-                        <Copy className="w-4 h-4 text-[#44403C]" />
-                        Save Backup Copy
-                      </span>
-                      <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
-                        Download an editable copy for safekeeping
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="p-2.5 rounded-xl bg-[#F4F7F5] border border-[#DCE8E0] space-y-2">
-                      <p className="text-[11px] text-[#1C1917] leading-snug">
-                        Download an editable backup file to restore later?
-                      </p>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleMakeOwnCopy();
-                            setConfirmBackupInMenu(false);
-                            setSettingsOpen(false);
-                          }}
-                          className="flex-1 min-h-[34px] rounded-lg bg-[#14532D] text-white text-xs font-medium cursor-pointer"
-                        >
-                          Download
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmBackupInMenu(false)}
-                          className="flex-1 min-h-[34px] rounded-lg bg-white border border-[#E5E5E0] text-xs text-[#44403C] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {isEditMode && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        uploadInputRef.current?.click();
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-left hover:bg-[#F4F0E8] cursor-pointer"
-                    >
-                      <span className="text-xs font-medium text-[#1C1917] flex items-center gap-2.5">
-                        <Upload className="w-4 h-4 text-[#44403C]" />
-                        Restore Saved Copy
-                      </span>
-                      <span className="block text-[10.5px] text-[#66635E] pl-6.5 mt-0.5 leading-snug">
-                        Only for a backup file downloaded from this app.
-                      </span>
-                    </button>
-                  )}
-
-                  <hr className="border-[#E5E5E0] my-1" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setActiveModal({ type: 'familyTools', tab: 'relationship' });
-                    }}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <GitFork className="w-4 h-4 text-[#44403C]" />
-                    Relationship Finder
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setActiveModal({ type: 'familyTools', tab: 'dates' });
-                    }}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <CalendarHeart className="w-4 h-4 text-[#44403C]" />
-                    Birthdays &amp; Dates
-                  </button>
-
-                  {isEditMode && (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setSettingsOpen(false);
-                          setActiveModal({ type: 'suggestions' });
-                        }}
-                        className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Inbox className="w-4 h-4 text-[#44403C]" />
-                          Family Notes
-                        </span>
-                        {openSuggestionsCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#14532D] text-[11px] font-semibold tabular-nums">
-                            {openSuggestionsCount}
-                          </span>
-                        )}
-                      </button>
-                    </>
-                  )}
-
-                  {/* Card style: photo cards or compact name chips */}
-                  <div className="px-3 py-2 space-y-1.5">
-                    <span className="block text-xs font-medium text-[#1C1917]">Card style</span>
-                    <div role="group" aria-label="Card style" className="grid grid-cols-2 rounded-full border border-[#E5E5E0] p-0.5 text-[11px] font-medium whitespace-nowrap">
-                      <button
-                        type="button"
-                        aria-pressed={!namesOnly}
-                        onClick={() => {
-                          saveNamesOnly(false);
-                          setNamesOnlyChoice(false);
-                        }}
-                        className={`min-h-[30px] px-2.5 rounded-full cursor-pointer ${!namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'}`}
-                      >
-                        With photos
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={namesOnly}
-                        onClick={() => {
-                          saveNamesOnly(true);
-                          setNamesOnlyChoice(true);
-                        }}
-                        className={`min-h-[30px] px-2.5 rounded-full cursor-pointer ${namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#44403C] hover:bg-[#F4F0E8]'}`}
-                      >
-                        Names only
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      void handleShareApp();
-                    }}
-                    className="sm:hidden w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-semibold text-[#14532D] hover:bg-[#F4F7F5] flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    Share ApnaParivar
-                  </button>
-
-                  {isEditMode && (
-                    <>
-                      <hr className="border-[#E5E5E0] my-1" />
-
-                      {!confirmBlankInMenu ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setConfirmBlankInMenu(true);
-                            setConfirmResetInMenu(false);
-                          }}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#1C1917] hover:bg-[#F4F0E8] flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <FilePlus2 className="w-4 h-4 text-[#14532D]" />
-                          Start Blank Tree
-                        </button>
-                      ) : (
-                        <div className="p-2.5 rounded-xl bg-[#F4F7F5] border border-[#DCE8E0] space-y-2">
-                          <p className="text-[11px] text-[#1C1917] leading-snug">
-                            Clear all cards to start your own blank tree? (Undo works anytime.)
-                          </p>
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPast((h) => [...h.slice(-24), data]);
-                                setFuture([]);
-                                setData({
-                                  treeTitle: 'Family Tree',
-                                  version: 1,
-                                  updatedAt: new Date().toISOString(),
-                                  people: {},
-                                  unions: {},
-                                });
-                                setCollapsedUnionIds(new Set());
-                                focusPerson(null);
-                                setConfirmBlankInMenu(false);
-                                setSettingsOpen(false);
-                                showNotice('Blank tree ready — Undo anytime');
-                              }}
-                              className="flex-1 min-h-[34px] rounded-lg bg-[#14532D] text-white text-xs font-medium cursor-pointer"
-                            >
-                              Clear
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmBlankInMenu(false)}
-                              className="flex-1 min-h-[34px] rounded-lg bg-white border border-[#E5E5E0] text-xs text-[#44403C] cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {!confirmResetInMenu ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setConfirmResetInMenu(true);
-                            setConfirmBlankInMenu(false);
-                          }}
-                          className="w-full min-h-[40px] px-3 py-2 rounded-xl text-left text-xs font-medium text-[#991B1B] hover:bg-[#FEF2F2] flex items-center gap-2.5 cursor-pointer"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                          Start Over with Example
-                        </button>
-                      ) : (
-                        <div className="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] space-y-2">
-                          <p className="text-[11px] text-[#991B1B] leading-snug">
-                            Replace your tree with the example family?
-                          </p>
-                          <div className="flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleResetSample();
-                                setConfirmResetInMenu(false);
-                                setSettingsOpen(false);
-                              }}
-                              className="flex-1 min-h-[36px] rounded-lg bg-[#991B1B] text-white text-xs font-medium cursor-pointer"
-                            >
-                              Yes
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmResetInMenu(false)}
-                              className="flex-1 min-h-[36px] rounded-lg bg-white border border-[#E5E5E0] text-xs text-[#44403C] cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                  <p className="px-3 pt-2 pb-1 text-[10.5px] text-[#A8A29E] tabular-nums select-text">
-                    ApnaParivar {APP_VERSION}
-                  </p>
-                </div>
-              )}
             </div>
           </header>
+
+          {/* Quiet banner when the tree changed since the owner last updated a shared link */}
+          {treeChangedSinceShare && (
+            <div className="no-print fixed top-[68px] md:top-20 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,470px)] floating-pill rounded-2xl px-4 py-2.5 shadow-lg flex flex-wrap items-center gap-2.5 border border-[#14532D]/20 bg-white">
+              <p className="flex-1 min-w-[180px] text-xs text-[#1C1917] leading-snug">
+                Your tree has changed. Update the shared link?
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInitialEditShareId(shareMeta.lastSharedId ?? null);
+                    setActiveModal({ type: 'shareLink' });
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Update link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedTreeChanged(true)}
+                  className="h-8 px-2.5 rounded-full text-xs font-medium text-[#57544F] hover:bg-[#F4F0E8] cursor-pointer"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* One-time backup reminder after a big import */}
           {showBackupReminder && (
@@ -2230,17 +2086,138 @@ export default function App() {
             </div>
           )}
 
-          {/* Floating Person Profile Drawer */}
+          {/* Mobile first-tap Bottom Sheet: highlights line + View profile / Show their line / This is me */}
+          {isMobileViewport && mobileTapSheetPersonId && data.people[mobileTapSheetPersonId] && !mobileDrawerOpen && (
+            <div className="no-print md:hidden fixed inset-x-0 bottom-0 z-40 p-3 pb-4 pointer-events-none">
+              <div className="pointer-events-auto floating-pill rounded-3xl p-4 shadow-2xl space-y-3 bg-white">
+                <div className="w-10 h-1 rounded-full bg-[#DCD9D0] mx-auto -mt-1" aria-hidden="true" />
+                {(() => {
+                  const p = data.people[mobileTapSheetPersonId];
+                  const pParents = getParentIds(data, p.id).map((id) => data.people[id]).filter(Boolean);
+                  const relLabel = validPinnedMeId ? getShortRelationLabel(data, validPinnedMeId, p.id) : null;
+                  const isMe = validPinnedMeId === p.id;
+                  return (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-semibold text-[15px] text-[#1C1917] truncate">
+                              {formatFullName(p)}
+                            </p>
+                            {relLabel && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#14532D] text-white text-[10px] font-semibold">
+                                {relLabel}
+                              </span>
+                            )}
+                          </div>
+                          {pParents.length > 0 && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-[#14532D]">
+                              <span>{p.gender === 'female' ? 'Daughter of' : 'Son of'}</span>
+                              {pParents.map((par, idx) => (
+                                <span key={par.id} className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedId(par.id);
+                                      setMobileTapSheetPersonId(par.id);
+                                      setScrollToPersonRequest({ personId: par.id, nonce: Date.now() });
+                                    }}
+                                    className="font-semibold underline underline-offset-2 cursor-pointer"
+                                  >
+                                    {formatFullName(par)}
+                                  </button>
+                                  {idx < pParents.length - 1 && <span>&amp;</span>}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {p.nickname && !isUnknownName(p.name) && (
+                            <p className="text-[11px] text-[#78746E] mt-0.5">“{p.nickname}”</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileTapSheetPersonId(null);
+                            focusPerson(null);
+                          }}
+                          aria-label="Close"
+                          className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileTapSheetPersonId(null);
+                            setMobileDrawerOpen(true);
+                          }}
+                          className="min-h-[42px] rounded-xl bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          View profile
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedId(p.id);
+                            setDirectLineOnly(true);
+                            setMobileTapSheetPersonId(null);
+                            setScrollToPersonRequest({ personId: p.id, nonce: Date.now() });
+                          }}
+                          className="min-h-[42px] rounded-xl border border-[#E5E5E0] bg-white text-[#1C1917] text-xs font-semibold cursor-pointer"
+                        >
+                          Show their line
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePinMe(p.id)}
+                        className={`w-full min-h-[38px] rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                          isMe
+                            ? 'bg-[#EEF5F0] border-[#14532D]/35 text-[#14532D]'
+                            : 'bg-white border-[#E5E5E0] text-[#44403C]'
+                        }`}
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                        {isMe ? 'Pinned as Me' : 'This is me'}
+                      </button>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+          )}
+
+          {/* Floating Person Profile Drawer (Desktop always when selected; Mobile only after "View profile") */}
           <MemberDrawer
             data={data}
-            personId={selectedId}
+            personId={isMobileViewport && !mobileDrawerOpen ? null : selectedId}
             roleMode={roleMode}
             selection={selection}
             showDemoBanner={showDemoBanner}
-            onClose={() => focusPerson(null)}
-            onJumpToPerson={(id) => focusPerson(id)}
+            pinnedMeId={validPinnedMeId}
+            onTogglePinMe={handleTogglePinMe}
+            onClose={() => {
+              if (isMobileViewport) {
+                setMobileDrawerOpen(false);
+              } else {
+                focusPerson(null);
+              }
+            }}
+            onJumpToPerson={(id) => {
+              if (isMobileViewport) {
+                setSelectedId(id);
+                setScrollToPersonRequest({ personId: id, nonce: Date.now() });
+              } else {
+                focusPerson(id);
+              }
+            }}
             onDownloadPersonTree={(id) => {
-              focusPerson(id);
+              setSelectedId(id);
               openPrintPreview('direct');
             }}
             onQuickUpdatePhoto={handleQuickUpdatePhoto}
@@ -2351,12 +2328,30 @@ export default function App() {
           data={data}
           preparedFor={preparedFor}
           isSignedIn={Boolean(googleUser)}
+          initialEditShareId={initialEditShareId}
+          onRenameTreeTitle={handleRenameTreeTitle}
+          onShareSaved={(shareId) => {
+            const nextMeta = saveShareMeta({
+              lastSharedId: shareId,
+              lastSharedSignature: computeTreeSignature(data),
+            });
+            setShareMeta(nextMeta);
+            setDismissedTreeChanged(false);
+          }}
+          onInboxSeen={() => {
+            const nextMeta = saveShareMeta({ lastSeenInboxAt: Date.now() });
+            setShareMeta(nextMeta);
+            setShareInboxCount(0);
+          }}
           onSignIn={async () => {
             const res = await signInWithGoogle();
             setGoogleUser(res.user);
             setGoogleToken(res.accessToken);
           }}
-          onClose={() => setActiveModal({ type: 'none' })}
+          onClose={() => {
+            setInitialEditShareId(null);
+            setActiveModal({ type: 'none' });
+          }}
         />
       )}
 
@@ -2439,15 +2434,26 @@ export default function App() {
       )}
 
       {/* Hidden Multi-Page Vector Staircase Print Output */}
-      {/* Slide-out Left Menu Drawer for Mobile (< 768px) */}
+      {/* One unified ☰ Menu everywhere (desktop & mobile) */}
       <MobileMenuDrawer
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
+        mode="owner"
+        appVersion={APP_VERSION}
         isEditMode={isEditMode}
         openSuggestionsCount={openSuggestionsCount}
+        shareInboxCount={shareInboxCount}
         googleUser={googleUser}
         highlightSignIn={highlightSignIn}
         canInstallApp={Boolean(installAppFn)}
+        hasPinnedMe={Boolean(validPinnedMeId)}
+        pinnedMeName={validPinnedMeId ? data.people[validPinnedMeId]?.name : null}
+        cardStyleCompact={namesOnly}
+        onChangeCardStyle={(compact) => {
+          saveNamesOnly(compact);
+          setNamesOnlyChoice(compact);
+        }}
+        onGoToMe={handleGoToMe}
         onInstallApp={() => installAppFn?.()}
         onGoogleSignIn={async () => {
           const res = await signInWithGoogle();
@@ -2462,6 +2468,10 @@ export default function App() {
           showNotice('Signed out of Google');
         }}
         onOpenGoogleSheets={() => setActiveModal({ type: 'googleSheets' })}
+        onOpenShareLink={() => {
+          setInitialEditShareId(null);
+          setActiveModal({ type: 'shareLink' });
+        }}
         onOpenDownload={() => openPrintPreview(selectedId ? 'direct' : 'full')}
         onOpenPrint={() => openPrintPreview(selectedId ? 'direct' : 'full')}
         onOpenSpreadsheetImport={() => setActiveModal({ type: 'spreadsheetImport' })}
@@ -2528,7 +2538,7 @@ export default function App() {
             setShowQuickStart(false);
             if (glided) {
               setPulseSettingsBtn(true);
-              showNotice('Find Quick Guide anytime in Settings');
+              showNotice('Find Quick Guide anytime in Menu');
               window.setTimeout(() => setPulseSettingsBtn(false), 2100);
             }
           }}

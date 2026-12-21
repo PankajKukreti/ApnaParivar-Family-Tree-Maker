@@ -14,6 +14,7 @@ import {
   MapPin,
   MessageSquarePlus,
   Pencil,
+  Pin,
   Trash2,
   UserPlus,
   Users,
@@ -30,7 +31,9 @@ import {
   getSiblingsIds,
   getSpouseId,
   getUnionsForPerson,
+  isUnknownName,
 } from '../utils/lineage';
+import { getShortRelationLabel } from '../utils/relationships';
 import {
   STORAGE_KEYS,
   checkCooldown,
@@ -48,6 +51,8 @@ interface MemberDrawerProps {
   roleMode: RoleMode;
   selection: SelectionContext;
   showDemoBanner?: boolean;
+  pinnedMeId?: string | null;
+  onTogglePinMe?: (personId: string) => void;
   onClose: () => void;
   onJumpToPerson: (personId: string) => void;
   onDownloadPersonTree: (personId: string) => void;
@@ -71,6 +76,8 @@ export function MemberDrawer({
   roleMode,
   selection,
   showDemoBanner = false,
+  pinnedMeId = null,
+  onTogglePinMe,
   onClose,
   onJumpToPerson,
   onDownloadPersonTree,
@@ -152,6 +159,9 @@ export function MemberDrawer({
   if (!personId || !person) return null;
 
   const fullName = formatFullName(person);
+  const unknownName = isUnknownName(person.name);
+  const isPinnedMe = Boolean(pinnedMeId && pinnedMeId === personId);
+  const relationToMe = pinnedMeId ? getShortRelationLabel(data, pinnedMeId, personId) : null;
   const coverSrc = person.coverUrl || getDefaultCoverForPerson(person.id);
   const lifespanText = getLifespanText(person);
   const shortOrder = getShortBirthOrderText(data, personId);
@@ -365,14 +375,31 @@ export function MemberDrawer({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenEdit(personId)}
-                className="min-h-[34px] px-3 rounded-full border border-[#E2E1DC] bg-white hover:bg-[#F5F5F1] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 shadow-2xs cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-[#57544F]" />
-                Edit Profile
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onTogglePinMe && (
+                  <button
+                    type="button"
+                    onClick={() => onTogglePinMe(personId)}
+                    title={isPinnedMe ? 'Unpin yourself' : 'Pin as yourself ("This is me")'}
+                    className={`min-h-[34px] px-2.5 rounded-full border text-xs font-medium flex items-center gap-1 shadow-2xs cursor-pointer ${
+                      isPinnedMe
+                        ? 'bg-[#EEF5F0] border-[#14532D]/35 text-[#14532D]'
+                        : 'bg-white border-[#E2E1DC] hover:bg-[#F5F5F1] text-[#44403C]'
+                    }`}
+                  >
+                    <Pin className="w-3.5 h-3.5" />
+                    <span>{isPinnedMe ? 'Me' : 'This is me'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onOpenEdit(personId)}
+                  className="min-h-[34px] px-3 rounded-full border border-[#E2E1DC] bg-white hover:bg-[#F5F5F1] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#57544F]" />
+                  Edit Profile
+                </button>
+              </div>
             </div>
 
             {editingName ? (
@@ -401,7 +428,7 @@ export function MemberDrawer({
             ) : (
               <div className="flex items-start gap-1.5">
                 <h2 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight break-words">
-                  {person.isLate && (
+                  {person.isLate && !unknownName && (
                     <span
                       className="inline-block w-2 h-2 rounded-full bg-[#B95A5A] mr-1.5 align-middle -mt-0.5"
                       title="Late"
@@ -409,7 +436,7 @@ export function MemberDrawer({
                     />
                   )}
                   <span>{fullName}</span>
-                  {person.nickname && (
+                  {person.nickname && !unknownName && (
                     <span className="font-sans text-[13px] font-normal text-[#78746C] ml-1.5 whitespace-nowrap">
                       ({person.nickname})
                     </span>
@@ -432,6 +459,12 @@ export function MemberDrawer({
 
             {/* Scannable quiet icon meta chips (replaces stacked grey lines!) */}
             <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {relationToMe && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#14532D] text-white text-[11px] font-semibold">
+                  <Pin className="w-3 h-3" />
+                  {relationToMe}
+                </span>
+              )}
               {shortOrder && (
                 <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#EEF5F0] border border-[#14532D]/18 text-[11px] font-semibold text-[#14532D]">
                   {shortOrder}

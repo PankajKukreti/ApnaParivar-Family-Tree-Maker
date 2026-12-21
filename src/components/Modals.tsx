@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  KeyRound,
   Minus,
   Plus,
   Printer,
@@ -38,7 +39,7 @@ import {
   guessLastName,
 } from '../utils/lineage';
 import { compressImageFile, sanitizeText } from '../utils/storage';
-import { buildFamilyTreePdf, getPdfTitle } from '../utils/pdfExport';
+import { buildFamilyTreePdf, generatePdfPassword, getPdfTitle } from '../utils/pdfExport';
 import { AvatarCircle } from './AvatarCircle';
 import { FeedbackSection } from './FeedbackSection';
 
@@ -83,17 +84,18 @@ export function ModalFrame({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto no-print smooth-500"
+      className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4 overflow-y-auto no-print smooth-500"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={attemptClose}
     >
       <div
-        className={`w-full ${maxWidthClass} bg-white border border-[#E5E5E0] rounded-2xl shadow-2xl overflow-hidden my-auto`}
+        className={`w-full ${maxWidthClass} bg-white border border-[#E5E5E0] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden md:my-auto max-h-[92vh] md:max-h-none flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E5E0]">
+        <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2.5 shrink-0" aria-hidden="true" />
+        <div className="flex items-center justify-between px-5 py-3.5 md:py-4 border-b border-[#E5E5E0] shrink-0">
           <h2 className="font-display text-lg font-semibold text-[#1C1917]">{title}</h2>
           <button
             type="button"
@@ -106,7 +108,7 @@ export function ModalFrame({
         </div>
 
         {confirmDiscard && (
-          <div className="px-5 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
+          <div className="px-5 py-3 bg-[#FFFBEB] border-b border-[#FDE68A] flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E] shrink-0">
             <span>Discard what you typed?</span>
             <div className="flex gap-2">
               <button
@@ -131,7 +133,7 @@ export function ModalFrame({
           </div>
         )}
 
-        <div className="p-5 max-h-[80vh] overflow-y-auto">{children}</div>
+        <div className="p-5 pb-7 md:pb-5 max-h-[82vh] md:max-h-[80vh] overflow-y-auto flex-1">{children}</div>
       </div>
     </div>
   );
@@ -1247,6 +1249,8 @@ interface PrintPreviewModalProps {
   initialScope: 'full' | 'direct';
   /** Save the tree as one picture (PNG) for WhatsApp */
   onSaveImage?: () => void;
+  /** When passed from a view-only shared link, the PDF always uses this download password */
+  fixedPdfPassword?: string | null;
   onClose: () => void;
 }
 
@@ -1260,17 +1264,22 @@ export function PrintPreviewModal({
   selection,
   initialScope,
   onSaveImage,
+  fixedPdfPassword = null,
   onClose,
 }: PrintPreviewModalProps) {
   const [scope, setScope] = useState<'full' | 'direct'>(
     initialScope === 'direct' && selection.selectedId ? 'direct' : 'full'
   );
   const [paper, setPaper] = useState<'a4' | 'a3'>('a4');
+  const [pdfPassword, setPdfPassword] = useState('');
+  const [copiedPw, setCopiedPw] = useState(false);
   const [pageImages, setPageImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
+  const [savingPdf, setSavingPdf] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [built, setBuilt] = useState<{ blob: Blob; filename: string; pageCount: number } | null>(null);
 
+  const activePassword = fixedPdfPassword !== null ? fixedPdfPassword : pdfPassword.trim();
   const lineName =
     scope === 'direct' && selection.selectedId ? data.people[selection.selectedId]?.name || null : null;
   const title = getPdfTitle(data, lineName);
@@ -1316,46 +1325,94 @@ export function PrintPreviewModal({
     };
   }, [data, generations, selection, scope, paper]);
 
-  const handleDownload = () => {
-    if (!built) return;
-    const url = URL.createObjectURL(built.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = built.filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    setMessage(`Saved ${built.filename} (${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'})`);
+  const getFinalPdf = async () => {
+    if (!activePassword && built) return built;
+    const { doc, filename, pageCount } = await buildFamilyTreePdf(
+      data,
+      generations,
+      selection,
+      scope,
+      paper,
+      activePassword || null
+    );
+    return { blob: doc.output('blob') as Blob, filename, pageCount };
   };
 
-  const handlePrint = () => {
-    if (!built) return;
-    const url = URL.createObjectURL(built.blob);
-    // Phones print from their own PDF viewer; laptops print straight from here
-    if (window.innerWidth < 768) {
-      window.open(url, '_blank');
-      return;
+  const handleDownload = async () => {
+    if (!built && busy) return;
+    setSavingPdf(true);
+    try {
+      const finalPdf = await getFinalPdf();
+      const url = URL.createObjectURL(finalPdf.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = finalPdf.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setMessage(
+        activePassword
+          ? `Saved password-protected ${finalPdf.filename} (${finalPdf.pageCount} ${finalPdf.pageCount === 1 ? 'page' : 'pages'}). Printing allowed with watermark.`
+          : `Saved ${finalPdf.filename} (${finalPdf.pageCount} ${finalPdf.pageCount === 1 ? 'page' : 'pages'})`
+      );
+    } catch {
+      setMessage('Could not create the PDF right now. Please try again.');
+    } finally {
+      setSavingPdf(false);
     }
-    const frame = document.createElement('iframe');
-    frame.style.position = 'fixed';
-    frame.style.width = '0';
-    frame.style.height = '0';
-    frame.style.border = '0';
-    frame.src = url;
-    frame.onload = () => {
-      try {
-        frame.contentWindow?.focus();
-        frame.contentWindow?.print();
-      } catch {
+  };
+
+  const handlePrint = async () => {
+    if (!built && busy) return;
+    setSavingPdf(true);
+    try {
+      // Print uses the unlocked preview blob so the browser print dialog opens immediately;
+      // the printed pages always carry the diagonal watermark, footer QR, and hidden mark.
+      const target = built || (await getFinalPdf());
+      const url = URL.createObjectURL(target.blob);
+      if (window.innerWidth < 768) {
         window.open(url, '_blank');
+        return;
       }
-      window.setTimeout(() => {
-        frame.remove();
-        URL.revokeObjectURL(url);
-      }, 60000);
-    };
-    document.body.appendChild(frame);
+      const frame = document.createElement('iframe');
+      frame.style.position = 'fixed';
+      frame.style.width = '0';
+      frame.style.height = '0';
+      frame.style.border = '0';
+      frame.src = url;
+      frame.onload = () => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch {
+          window.open(url, '_blank');
+        }
+        window.setTimeout(() => {
+          frame.remove();
+          URL.revokeObjectURL(url);
+        }, 60000);
+      };
+      document.body.appendChild(frame);
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  const handleGeneratePw = () => {
+    setPdfPassword(generatePdfPassword());
+    setCopiedPw(false);
+  };
+
+  const handleCopyPw = async () => {
+    if (!pdfPassword.trim()) return;
+    try {
+      await navigator.clipboard.writeText(pdfPassword.trim());
+      setCopiedPw(true);
+      window.setTimeout(() => setCopiedPw(false), 1800);
+    } catch {
+      /* ignore */
+    }
   };
 
   const chip = (active: boolean) =>
@@ -1407,8 +1464,8 @@ export function PrintPreviewModal({
             )}
             <button
               type="button"
-              onClick={handlePrint}
-              disabled={!built}
+              onClick={() => void handlePrint()}
+              disabled={!built || savingPdf}
               className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1416,15 +1473,60 @@ export function PrintPreviewModal({
             </button>
             <button
               type="button"
-              onClick={handleDownload}
-              disabled={!built}
+              onClick={() => void handleDownload()}
+              disabled={!built || savingPdf}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Download PDF
+              {savingPdf ? 'Saving…' : 'Download PDF'}
             </button>
           </div>
         </div>
+
+        {/* Owner PDF open password (optional fresh password every time; shared links use their download password automatically) */}
+        {fixedPdfPassword === null ? (
+          <div className="rounded-xl bg-[#F7F7F4] border border-[#E5E5E0] px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1C1917]">
+              <KeyRound className="w-3.5 h-3.5 text-[#14532D]" />
+              PDF password (optional)
+            </span>
+            <input
+              type="text"
+              value={pdfPassword}
+              onChange={(e) => {
+                setPdfPassword(e.target.value);
+                setCopiedPw(false);
+              }}
+              placeholder="Leave empty or generate a fresh one"
+              autoComplete="off"
+              className="flex-1 min-w-[170px] h-9 px-3 rounded-lg border border-[#D4D4CE] bg-white text-xs text-[#1C1917] focus:outline-none focus:border-[#14532D]"
+            />
+            <button
+              type="button"
+              onClick={handleGeneratePw}
+              className="h-9 px-3 rounded-lg border border-[#D4D4CE] bg-white hover:bg-[#F4F0E8] text-xs font-medium text-[#1C1917] cursor-pointer"
+            >
+              Generate
+            </button>
+            {pdfPassword.trim() && (
+              <button
+                type="button"
+                onClick={() => void handleCopyPw()}
+                className="h-9 px-3 rounded-lg border border-[#CBE0D1] bg-[#F2F8F4] text-xs font-medium text-[#14532D] inline-flex items-center gap-1 cursor-pointer"
+              >
+                {copiedPw ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedPw ? 'Copied' : 'Copy'}
+              </button>
+            )}
+            <p className="w-full text-[10.5px] text-[#66635E]">
+              Printing stays allowed with the watermark. Editing and copying are locked on every PDF.
+            </p>
+          </div>
+        ) : (
+          <p className="text-[11px] text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">
+            This PDF will be locked with your download password. Printing is allowed with the ApnaParivar watermark; editing and copying stay blocked.
+          </p>
+        )}
 
         <p className="text-[11px] text-[#66635E]">
           {built

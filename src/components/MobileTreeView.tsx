@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Heart,
   MapPin,
+  Pin,
   Plus,
   UserPlus,
 } from 'lucide-react';
@@ -12,13 +13,16 @@ import { FamilyTreeData, Person } from '../types/family';
 import {
   COMPACT_CARDS,
   SelectionContext,
+  computeSelectionContext,
   formatFullName,
   getChildrenIdsForPerson,
   getLifespanText,
   getParentIds,
   getUnionsForPerson,
+  isUnknownName,
   ordinal,
 } from '../utils/lineage';
+import { getShortRelationLabel } from '../utils/relationships';
 import { AvatarCircle } from './AvatarCircle';
 
 interface MobileTreeViewProps {
@@ -27,7 +31,11 @@ interface MobileTreeViewProps {
   selection: SelectionContext;
   isEditMode: boolean;
   showDemoBanner?: boolean;
+  topOffsetPx?: number;
+  pinnedMeId?: string | null;
+  scrollToPersonRequest?: { personId: string; nonce: number } | null;
   onSelectPerson: (personId: string) => void;
+  onHighlightOnly?: (personId: string) => void;
   onQuickAddParents: (personId: string) => void;
   onQuickAddSpouse: (personId: string) => void;
   onQuickAddChild: (personId: string) => void;
@@ -36,16 +44,22 @@ interface MobileTreeViewProps {
 }
 
 const THREAD_LINE_COLORS = [
-  { border: '#93C5FD', dot: '#3B82F6', label: '2nd Gen branch' }, // Blue (children of Gen 1)
-  { border: '#6EE7B7', dot: '#10B981', label: '3rd Gen branch' }, // Emerald (Gen 3)
-  { border: '#FDBA74', dot: '#F97316', label: '4th Gen branch' }, // Warm Amber (Gen 4)
-  { border: '#C4B5FD', dot: '#8B5CF6', label: '5th+ Gen branch' }, // Soft Lavender (Gen 5+)
+  { border: '#93C5FD', dot: '#3B82F6', label: '2nd Gen branch' },
+  { border: '#6EE7B7', dot: '#10B981', label: '3rd Gen branch' },
+  { border: '#FDBA74', dot: '#F97316', label: '4th Gen branch' },
+  { border: '#C4B5FD', dot: '#8B5CF6', label: '5th+ Gen branch' },
 ];
+
+const INITIAL_BATCH = 32;
 
 /**
  * Purpose-built mobile vertical thread layout (< 768px):
- * Clean single top bar clearance, sticky generation chips, color-coded generation
- * connector lines, capped indents so deep cards stay wide, and foldable branches.
+ * - My line / Everyone switch (defaults to My line once pinned)
+ * - Sticky generation header stays visible while scrolling
+ * - Horizontal left/right swipe across tabs
+ * - Progressive batch loading while scrolling for speed & battery
+ * - Relative labels ("You", "Father", "Your grandfather")
+ * - Tappable "Son of ..." parent links
  */
 export function MobileTreeView({
   data,
@@ -53,18 +67,32 @@ export function MobileTreeView({
   selection,
   isEditMode,
   showDemoBanner = false,
+  topOffsetPx,
+  pinnedMeId = null,
+  scrollToPersonRequest = null,
   onSelectPerson,
+  onHighlightOnly,
   onQuickAddParents,
   onQuickAddSpouse,
   onQuickAddChild,
   onStartBlankAdd,
   onOpenSpreadsheet,
 }: MobileTreeViewProps) {
-  const [activeGenFilter, setActiveGenFilter] = useState<number | 'all' | 'line'>('all');
+  const hasValidMe = Boolean(pinnedMeId && data.people[pinnedMeId]);
+  const [activeGenFilter, setActiveGenFilter] = useState<number | 'all' | 'line' | 'me'>(() =>
+    hasValidMe ? 'me' : 'all'
+  );
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [visibleCount, setVisibleCount] = useState(INITIAL_BATCH);
+  const [stickyGenLabel, setStickyGenLabel] = useState<string>('');
+
+  const scrollRef = useRef<HTMLDivElement>(null);
   const chipStripRef = useRef<HTMLDivElement>(null);
   const chipRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; skip: boolean } | null>(null);
+  const prevPinnedRef = useRef<string | null>(pinnedMeId);
 
   const peopleList = useMemo(() => Object.values(data.people), [data.people]);
 
@@ -76,17 +104,37 @@ export function MobileTreeView({
     return Array.from(set).sort((a, b) => a - b);
   }, [peopleList, generations]);
 
-  const filterOrder = useMemo<Array<number | 'all' | 'line'>>(
-    () => ['all', ...(selection.selectedId ? (['line'] as const) : []), ...distinctGens],
-    [selection.selectedId, distinctGens]
+  // When user newly pins "This is me", switch smoothly to My line by default
+  useEffect(() => {
+    if (pinnedMeId && data.people[pinnedMeId] && prevPinnedRef.current !== pinnedMeId) {
+      setActiveGenFilter('me');
+    } else if (!hasValidMe && activeGenFilter === 'me') {
+      setActiveGenFilter('all');
+    }
+    prevPinnedRef.current = pinnedMeId;
+  }, [pinnedMeId, hasValidMe, data.people, activeGenFilter]);
+
+  const myLineIds = useMemo(() => {
+    if (!hasValidMe || !pinnedMeId) return new Set<string>();
+    return computeSelectionContext(data, pinnedMeId, generations).highlightedPersonIds;
+  }, [hasValidMe, pinnedMeId, data, generations]);
+
+  const filterOrder = useMemo<Array<number | 'all' | 'line' | 'me'>>(
+    () => [
+      ...(hasValidMe ? (['me'] as const) : []),
+      'all',
+      ...(selection.selectedId ? (['line'] as const) : []),
+      ...distinctGens,
+    ],
+    [hasValidMe, selection.selectedId, distinctGens]
   );
 
   // Fall back gracefully if the selected person is cleared while viewing "Selected Line"
   useEffect(() => {
     if (activeGenFilter === 'line' && !selection.selectedId) {
-      setActiveGenFilter('all');
+      setActiveGenFilter(hasValidMe ? 'me' : 'all');
     }
-  }, [activeGenFilter, selection.selectedId]);
+  }, [activeGenFilter, selection.selectedId, hasValidMe]);
 
   // Smoothly scroll active chip into center view when swiping or tapping
   useEffect(() => {
@@ -94,7 +142,75 @@ export function MobileTreeView({
     if (activeChip) {
       activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
+    setVisibleCount(INITIAL_BATCH);
   }, [activeGenFilter]);
+
+  // Progressive batch loading while scrolling (faster first paint + less battery)
+  useEffect(() => {
+    const el = sentinelRef.current;
+    const root = scrollRef.current;
+    if (!el || !root) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => prev + INITIAL_BATCH);
+        }
+      },
+      { root, rootMargin: '260px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeGenFilter, peopleList.length]);
+
+  // Scroll to and highlight person (used by search & tappable parent links)
+  useEffect(() => {
+    if (!scrollToPersonRequest) return;
+    const pid = scrollToPersonRequest.personId;
+    if (!data.people[pid]) return;
+
+    // Make sure person is visible (expand filter if needed & show all items)
+    if (activeGenFilter === 'me' && !myLineIds.has(pid)) {
+      setActiveGenFilter('all');
+    } else if (activeGenFilter === 'line' && !selection.highlightedPersonIds.has(pid)) {
+      setActiveGenFilter('all');
+    } else if (typeof activeGenFilter === 'number' && (generations[pid] ?? 1) !== activeGenFilter) {
+      setActiveGenFilter('all');
+    }
+    setVisibleCount(peopleList.length + 10);
+
+    // Uncollapse ancestors if needed
+    setCollapsedIds((prev) => {
+      if (prev.size === 0) return prev;
+      return new Set();
+    });
+
+    const timer = window.setTimeout(() => {
+      const node = cardRefs.current[pid];
+      if (node) {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scrollToPersonRequest?.nonce]);
+
+  const handleScroll = () => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const topThreshold = (topOffsetPx ?? (showDemoBanner ? 84 : 60)) + 74;
+    const cards = scroller.querySelectorAll<HTMLElement>('[data-gen-num]');
+    let found = '';
+    for (let i = 0; i < cards.length; i++) {
+      const rect = cards[i].getBoundingClientRect();
+      if (rect.top <= topThreshold + 32) {
+        const g = Number(cards[i].dataset.genNum || '0');
+        if (g > 0) found = `${ordinal(g)} Generation`;
+      } else {
+        break;
+      }
+    }
+    setStickyGenLabel(found);
+  };
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
@@ -124,16 +240,12 @@ export function MobileTreeView({
   const toggleBranch = (personId: string) => {
     setCollapsedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(personId)) {
-        next.delete(personId);
-      } else {
-        next.add(personId);
-      }
+      if (next.has(personId)) next.delete(personId);
+      else next.add(personId);
       return next;
     });
   };
 
-  // Build ordered vertical thread branches starting from root ancestors (or filtered generation)
   const groupedRoots = useMemo(() => {
     const roots = peopleList
       .filter((p) => getParentIds(data, p.id).length === 0)
@@ -154,6 +266,11 @@ export function MobileTreeView({
 
   const filteredFlatList = useMemo(() => {
     if (activeGenFilter === 'all') return [];
+    if (activeGenFilter === 'me') {
+      return peopleList
+        .filter((p) => myLineIds.has(p.id))
+        .sort((a, b) => (generations[a.id] ?? 1) - (generations[b.id] ?? 1) || a.birthOrder - b.birthOrder);
+    }
     if (activeGenFilter === 'line') {
       return peopleList
         .filter((p) => selection.highlightedPersonIds.has(p.id))
@@ -162,7 +279,7 @@ export function MobileTreeView({
     return peopleList
       .filter((p) => (generations[p.id] ?? 1) === activeGenFilter)
       .sort((a, b) => a.birthOrder - b.birthOrder || a.name.localeCompare(b.name));
-  }, [activeGenFilter, peopleList, generations, selection.highlightedPersonIds]);
+  }, [activeGenFilter, peopleList, generations, selection.highlightedPersonIds, myLineIds]);
 
   const renderPersonCard = (
     person: Person,
@@ -177,6 +294,7 @@ export function MobileTreeView({
     }
   ) => {
     const isSelected = selection.selectedId === person.id;
+    const isMe = Boolean(pinnedMeId && person.id === pinnedMeId);
     const isHighlighted = selection.highlightedPersonIds.has(person.id);
     const hasSelection = Boolean(selection.selectedId);
     const dimmed = hasSelection && !isHighlighted && activeGenFilter === 'all';
@@ -186,15 +304,11 @@ export function MobileTreeView({
     const spouses = (opts?.spouseIds || [])
       .map((id) => data.people[id])
       .filter(Boolean);
-    const parentNames = opts?.showParentsLine
-      ? getParentIds(data, person.id)
-          .map((pid) => data.people[pid]?.name)
-          .filter((name): name is string => Boolean(name))
-      : [];
-    const childOfLabel =
-      parentNames.length > 0
-        ? `${person.gender === 'male' ? 'Son' : person.gender === 'female' ? 'Daughter' : 'Child'} of ${parentNames.join(' & ')}`
-        : null;
+    const parentObjects = getParentIds(data, person.id)
+      .map((pid) => data.people[pid])
+      .filter((pr): pr is Person => Boolean(pr));
+    const unknown = isUnknownName(person.name);
+    const relFromMe = getShortRelationLabel(data, pinnedMeId, person.id);
 
     const genBadgeColor =
       gen === 1
@@ -207,13 +321,25 @@ export function MobileTreeView({
               ? { bg: '#FFEDD5', text: '#9A3412' }
               : { bg: '#EDE9FE', text: '#5B21B6' };
 
+    const handleJumpParent = (e: React.MouseEvent, parentId: string) => {
+      e.stopPropagation();
+      if (onHighlightOnly) onHighlightOnly(parentId);
+      else onSelectPerson(parentId);
+      const node = cardRefs.current[parentId];
+      if (node) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
     return (
       <div
+        ref={(el) => {
+          cardRefs.current[person.id] = el;
+        }}
+        data-gen-num={gen}
         className={`rounded-2xl border bg-white smooth-500 overflow-hidden ${
           isSelected
-            ? 'border-[#14532D] bg-[#F4F8F5] shadow-sm'
+            ? 'border-[#14532D] bg-[#F4F8F5] shadow-sm ring-2 ring-[#14532D]/18'
             : dimmed
-              ? 'border-[#EFECE6] opacity-45 grayscale'
+              ? 'border-[#EFECE6] opacity-40 grayscale'
               : 'border-[#E5E5E0] shadow-2xs'
         }`}
       >
@@ -223,15 +349,14 @@ export function MobileTreeView({
             onClick={() => onSelectPerson(person.id)}
             className="flex-1 min-w-0 p-3 flex items-center gap-2.5 text-left cursor-pointer"
           >
-            {/* Names only (big families): no photo circle, just the Late dot */}
             {COMPACT_CARDS ? (
-              person.isLate && (
+              !unknown && person.isLate && (
                 <span className="w-2 h-2 rounded-full bg-[#B95A5A] shrink-0" title="Late" aria-hidden="true" />
               )
             ) : (
               <div className="relative shrink-0">
                 <AvatarCircle person={person} size={opts?.compact ? 'sm' : 'md'} />
-                {person.isLate && (
+                {!unknown && person.isLate && (
                   <span
                     className="w-2.5 h-2.5 rounded-full bg-[#B95A5A] border-2 border-white absolute -top-0.5 -right-0.5"
                     title="Late"
@@ -242,19 +367,44 @@ export function MobileTreeView({
             )}
 
             <div className="min-w-0 flex-1">
-              <p className="text-[14px] font-semibold text-[#1C1917] leading-snug break-words">
-                {formatFullName(person)}
-                {person.nickname && (
-                  <span className="font-normal text-[11.5px] text-[#78746E] ml-1.5">
+              <p className="text-[14px] font-semibold text-[#1C1917] leading-snug break-words flex flex-wrap items-center gap-1.5">
+                <span>{formatFullName(person)}</span>
+                {!unknown && person.nickname && (
+                  <span className="font-normal text-[11.5px] text-[#78746E]">
                     ({person.nickname})
                   </span>
                 )}
+                {isMe && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#14532D] text-white text-[9.5px] font-semibold">
+                    <Pin className="w-2.5 h-2.5" />
+                    You
+                  </span>
+                )}
               </p>
-              {childOfLabel && (
-                <p className="text-[11.5px] font-medium text-[#14532D] mt-0.5 leading-snug truncate">
-                  {childOfLabel}
+
+              {/* Tappable "Son of ..." parent line */}
+              {parentObjects.length > 0 && (opts?.showParentsLine || activeGenFilter !== 'all') && (
+                <p className="text-[11.5px] font-medium text-[#14532D] mt-0.5 leading-snug flex flex-wrap items-center gap-x-1">
+                  <span>{person.gender === 'male' ? 'Son of' : person.gender === 'female' ? 'Daughter of' : 'Child of'}</span>
+                  {parentObjects.map((pr, idx) => (
+                    <React.Fragment key={pr.id}>
+                      {idx > 0 && <span>&amp;</span>}
+                      <span
+                        role="link"
+                        tabIndex={0}
+                        onClick={(e) => handleJumpParent(e, pr.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') handleJumpParent(e as unknown as React.MouseEvent, pr.id);
+                        }}
+                        className="underline decoration-[#14532D]/40 underline-offset-2 hover:decoration-[#14532D]"
+                      >
+                        {isUnknownName(pr.name) ? 'Not Known' : pr.name}
+                      </span>
+                    </React.Fragment>
+                  ))}
                 </p>
               )}
+
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[11px] text-[#66635E]">
                 <span
                   className="px-1.5 py-0.5 rounded-md font-semibold text-[10px]"
@@ -262,8 +412,13 @@ export function MobileTreeView({
                 >
                   {ordinal(gen)} Gen
                 </span>
-                {lifespan && <span>{lifespan}</span>}
-                {person.hometown && (
+                {relFromMe && !isMe && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#EEF5F0] text-[#14532D] font-semibold text-[10px]">
+                    {relFromMe}
+                  </span>
+                )}
+                {lifespan && !unknown && <span>{lifespan}</span>}
+                {person.hometown && !unknown && (
                   <span className="inline-flex items-center gap-0.5">
                     <MapPin className="w-2.5 h-2.5 text-[#8C8276]" />
                     {person.hometown}
@@ -278,7 +433,6 @@ export function MobileTreeView({
             </div>
           </button>
 
-          {/* Subtle fold/expand branch button for parents with children */}
           {opts?.hasChildren && opts.onToggleCollapse && (
             <button
               type="button"
@@ -287,44 +441,43 @@ export function MobileTreeView({
               aria-expanded={!opts.isCollapsed}
               className="w-10 shrink-0 flex items-center justify-center text-[#78746E] hover:bg-[#F7F7F4] border-l border-[#F2F0EA] cursor-pointer"
             >
-              {opts.isCollapsed ? (
-                <ChevronRight className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
+              {opts.isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
           )}
         </div>
 
-        {/* Partner strip inside the same calm thread card */}
         {spouses.length > 0 && (
           <div className="px-3 pb-2.5 space-y-1.5">
-            {spouses.map((sp) => (
-              <button
-                key={sp.id}
-                type="button"
-                onClick={() => onSelectPerson(sp.id)}
-                className="w-full px-2.5 py-2 rounded-xl bg-[#F7F7F4] border border-[#EAE8E1] flex items-center gap-2 text-left cursor-pointer"
-              >
-                <Heart className="w-3.5 h-3.5 text-[#8C8276] shrink-0" />
-                {!COMPACT_CARDS && <AvatarCircle person={sp} size="xs" />}
-                <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[#1C1917] truncate">
-                  {formatFullName(sp)}
-                  {sp.nickname && (
-                    <span className="font-normal text-[11px] text-[#78746E] ml-1">
-                      ({sp.nickname})
-                    </span>
+            {spouses.map((sp) => {
+              const spUnknown = isUnknownName(sp.name);
+              const spRel = getShortRelationLabel(data, pinnedMeId, sp.id);
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => onSelectPerson(sp.id)}
+                  className="w-full px-2.5 py-2 rounded-xl bg-[#F7F7F4] border border-[#EAE8E1] flex items-center gap-2 text-left cursor-pointer"
+                >
+                  <Heart className="w-3.5 h-3.5 text-[#8C8276] shrink-0" />
+                  {!COMPACT_CARDS && <AvatarCircle person={sp} size="xs" />}
+                  <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[#1C1917] truncate">
+                    {formatFullName(sp)}
+                    {!spUnknown && sp.nickname && (
+                      <span className="font-normal text-[11px] text-[#78746E] ml-1">({sp.nickname})</span>
+                    )}
+                  </span>
+                  {spRel && (
+                    <span className="text-[10px] font-semibold text-[#14532D] shrink-0">{spRel}</span>
                   )}
-                </span>
-                {sp.isLate && (
-                  <span className="w-2 h-2 rounded-full bg-[#B95A5A] shrink-0" aria-hidden="true" />
-                )}
-              </button>
-            ))}
+                  {!spUnknown && sp.isLate && (
+                    <span className="w-2 h-2 rounded-full bg-[#B95A5A] shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {/* Thumb-friendly quick-add chips shown automatically in Edit Mode */}
         {isEditMode && (
           <div className="px-3 py-2 border-t border-[#F0EEE8] bg-[#FAF9F6] flex flex-wrap gap-1.5">
             {getParentIds(data, person.id).length === 0 && (
@@ -359,8 +512,10 @@ export function MobileTreeView({
     );
   };
 
+  let renderedCount = 0;
   const renderBranchThread = (person: Person, depth = 0, visited = new Set<string>()): React.ReactNode => {
-    if (visited.has(person.id) || depth > 8) return null;
+    if (visited.has(person.id) || depth > 8 || renderedCount >= visibleCount) return null;
+    renderedCount += 1;
     const nextVisited = new Set(visited);
     nextVisited.add(person.id);
 
@@ -377,10 +532,7 @@ export function MobileTreeView({
 
     const isCollapsed = collapsedIds.has(person.id);
     const lineTheme = THREAD_LINE_COLORS[Math.min(depth, THREAD_LINE_COLORS.length - 1)];
-
-    // Cap horizontal indent on deeper generations so cards stay wide & readable on narrow phones!
-    const indentClass =
-      depth === 0 ? 'ml-3 pl-3' : depth === 1 ? 'ml-2 pl-2.5' : 'ml-1.5 pl-2';
+    const indentClass = depth === 0 ? 'ml-3 pl-3' : depth === 1 ? 'ml-2 pl-2.5' : 'ml-1.5 pl-2';
 
     return (
       <div key={person.id} className="relative">
@@ -398,7 +550,6 @@ export function MobileTreeView({
             className={`mt-2.5 ${indentClass} border-l-[2.5px] rounded-bl-md space-y-2.5 relative`}
             style={{ borderColor: lineTheme.border }}
           >
-            {/* Subtle matching colored dot at the top of this generation branch */}
             <span
               className="w-2 h-2 rounded-full absolute -left-[5.25px] -top-0.5 ring-2 ring-[#F7F7F5]"
               style={{ backgroundColor: lineTheme.dot }}
@@ -411,17 +562,20 @@ export function MobileTreeView({
     );
   };
 
-  const stickyTopClass = showDemoBanner ? 'top-[84px]' : 'top-[60px]';
-  const feedTopPadClass = showDemoBanner ? 'pt-[84px]' : 'pt-[60px]';
+  const resolvedTopPx = topOffsetPx ?? (showDemoBanner ? 84 : 60);
   const feedBgClass = isEditMode ? 'bg-[#EFECE5]' : 'bg-[#F7F7F5]';
+  const flatSlice = filteredFlatList.slice(0, visibleCount);
+  const hasMore =
+    activeGenFilter === 'all' ? peopleList.length > visibleCount : filteredFlatList.length > visibleCount;
 
   if (peopleList.length === 0) {
     return (
-      <div className={`md:hidden fixed inset-0 ${feedTopPadClass} pb-28 px-5 overflow-y-auto ${feedBgClass} flex items-center justify-center`}>
+      <div
+        style={{ paddingTop: `${resolvedTopPx}px` }}
+        className={`md:hidden fixed inset-0 pb-28 px-5 overflow-y-auto ${feedBgClass} flex items-center justify-center`}
+      >
         <div className="w-full max-w-sm bg-white rounded-3xl border border-[#E5E5E0] shadow-sm p-6 text-center space-y-4">
-          <h2 className="font-display text-xl font-semibold text-[#1C1917]">
-            Your family tree is empty
-          </h2>
+          <h2 className="font-display text-xl font-semibold text-[#1C1917]">Your family tree is empty</h2>
           <p className="text-xs text-[#66635E] leading-relaxed">
             Start by adding yourself or a grandparent, or load everyone at once from an Excel spreadsheet.
           </p>
@@ -448,90 +602,130 @@ export function MobileTreeView({
 
   return (
     <div
+      ref={scrollRef}
+      onScroll={handleScroll}
       className={`md:hidden fixed inset-0 overflow-y-auto overscroll-contain smooth-500 ${feedBgClass}`}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
-      <div className={`${feedTopPadClass} pb-28 px-3.5 max-w-lg mx-auto space-y-3`}>
+      <div style={{ paddingTop: `${resolvedTopPx}px` }} className="pb-32 px-3.5 max-w-lg mx-auto space-y-3">
         {/* Clean feed title & single member count */}
         <div className="px-0.5 pt-2">
           <h1 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight truncate">
             {data.treeTitle || 'Family Tree'}
           </h1>
           <p className="text-xs text-[#66635E] mt-0.5 tabular-nums">
-            {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Swipe left or right for generations
+            {peopleList.length} {peopleList.length === 1 ? 'person' : 'people'} · Swipe left or right for tabs
           </p>
         </div>
 
-        {/* Solid opaque sticky generation filter chips flush under mobile top bar */}
+        {/* Solid opaque sticky filter bar + sticky generation label while scrolling */}
         <div
-          ref={chipStripRef}
-          className={`sticky ${stickyTopClass} z-20 -mx-3.5 px-3.5 py-2 border-b border-[#E5E5E0] flex gap-1.5 overflow-x-auto no-scrollbar ${feedBgClass}`}
+          style={{ top: `${resolvedTopPx}px` }}
+          className={`sticky z-20 -mx-3.5 px-3.5 pt-2 pb-2 border-b border-[#E5E5E0] space-y-1.5 ${feedBgClass}`}
         >
-          <button
-            ref={(el) => {
-              chipRefs.current['all'] = el;
-            }}
-            type="button"
-            onClick={() => setActiveGenFilter('all')}
-            className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
-              activeGenFilter === 'all'
-                ? 'bg-[#1C1917] border-[#1C1917] text-white'
-                : 'bg-white border-[#E5E5E0] text-[#57544F]'
-            }`}
-          >
-            Family Thread
-          </button>
+          <div ref={chipStripRef} className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {hasValidMe && (
+              <button
+                ref={(el) => {
+                  chipRefs.current['me'] = el;
+                }}
+                type="button"
+                onClick={() => setActiveGenFilter('me')}
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border inline-flex items-center gap-1 cursor-pointer ${
+                  activeGenFilter === 'me'
+                    ? 'bg-[#14532D] border-[#14532D] text-white'
+                    : 'bg-[#EEF5F0] border-[#14532D]/30 text-[#14532D]'
+                }`}
+              >
+                <Pin className="w-3 h-3" />
+                My line
+              </button>
+            )}
 
-          {selection.selectedId && (
             <button
               ref={(el) => {
-                chipRefs.current['line'] = el;
+                chipRefs.current['all'] = el;
               }}
               type="button"
-              onClick={() => setActiveGenFilter('line')}
+              onClick={() => setActiveGenFilter('all')}
               className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
-                activeGenFilter === 'line'
-                  ? 'bg-[#14532D] border-[#14532D] text-white'
-                  : 'bg-[#EAF3EE] border-[#14532D]/30 text-[#14532D]'
-              }`}
-            >
-              Selected Line
-            </button>
-          )}
-
-          {distinctGens.map((gen) => (
-            <button
-              key={gen}
-              ref={(el) => {
-                chipRefs.current[String(gen)] = el;
-              }}
-              type="button"
-              onClick={() => setActiveGenFilter(gen)}
-              className={`h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border cursor-pointer ${
-                activeGenFilter === gen
+                activeGenFilter === 'all'
                   ? 'bg-[#1C1917] border-[#1C1917] text-white'
                   : 'bg-white border-[#E5E5E0] text-[#57544F]'
               }`}
             >
-              {ordinal(gen)} Gen
+              Everyone
             </button>
-          ))}
+
+            {selection.selectedId && (
+              <button
+                ref={(el) => {
+                  chipRefs.current['line'] = el;
+                }}
+                type="button"
+                onClick={() => setActiveGenFilter('line')}
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
+                  activeGenFilter === 'line'
+                    ? 'bg-[#14532D] border-[#14532D] text-white'
+                    : 'bg-[#EAF3EE] border-[#14532D]/30 text-[#14532D]'
+                }`}
+              >
+                Selected Line
+              </button>
+            )}
+
+            {distinctGens.map((gen) => (
+              <button
+                key={gen}
+                ref={(el) => {
+                  chipRefs.current[String(gen)] = el;
+                }}
+                type="button"
+                onClick={() => setActiveGenFilter(gen)}
+                className={`h-8 px-3.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border cursor-pointer ${
+                  activeGenFilter === gen
+                    ? 'bg-[#1C1917] border-[#1C1917] text-white'
+                    : 'bg-white border-[#E5E5E0] text-[#57544F]'
+                }`}
+              >
+                {ordinal(gen)} Gen
+              </button>
+            ))}
+          </div>
+
+          {/* Sticky generation indicator while scrolling through Everyone / My line */}
+          {stickyGenLabel && (activeGenFilter === 'all' || activeGenFilter === 'me' || activeGenFilter === 'line') && (
+            <p className="text-[11px] font-semibold text-[#57534E] px-0.5">{stickyGenLabel}</p>
+          )}
         </div>
 
-        {/* Vertical Family Thread Cards */}
+        {/* Vertical Family Thread Cards (progressive rendering for speed & battery) */}
         <div className="space-y-2.5">
           {activeGenFilter === 'all'
             ? groupedRoots.map((root) => renderBranchThread(root, 0, new Set<string>()))
-            : filteredFlatList.map((p) => (
+            : flatSlice.map((p) => (
                 <div key={p.id}>
                   {renderPersonCard(p, { showParentsLine: true })}
                 </div>
               ))}
         </div>
 
-        {/* Quiet maker footer at bottom of phone scroll feed */}
-        <div className="pt-5 pb-2 text-center">
+        {/* Sentinel triggers next batch load on scroll */}
+        {hasMore && (
+          <div ref={sentinelRef} className="py-3 text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + INITIAL_BATCH)}
+              className="h-9 px-4 rounded-full bg-white border border-[#E5E5E0] text-xs font-medium text-[#57544F] cursor-pointer"
+            >
+              Show more family members
+            </button>
+          </div>
+        )}
+
+        {/* Quiet maker footer */}
+        <div className="pt-4 pb-2 text-center">
           <p className="text-[11px] text-[#78746E]">
             Love this? Made by <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
           </p>
