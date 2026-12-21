@@ -77,6 +77,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
   const [tapSheetPersonId, setTapSheetPersonId] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number } | null>(null);
   const [scrollToPersonRequest, setScrollToPersonRequest] = useState<{ personId: string; nonce: number } | null>(null);
+  const [showLineRequest, setShowLineRequest] = useState<{ personId: string; mode: 'me' | 'line'; nonce: number } | null>(null);
 
   const [query, setQuery] = useState('');
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
@@ -559,6 +560,13 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
           isEditMode={false}
           topOffsetPx={60}
           pinnedMeId={validPinnedMeId}
+          preparedFor={preparedFor}
+          onClearSelection={() => {
+            setSelectedId(null);
+            setTapSheetPersonId(null);
+            setShowProfileCard(false);
+          }}
+          showLineRequest={showLineRequest}
           scrollToPersonRequest={scrollToPersonRequest}
           onHighlightOnly={(id) => {
             setSelectedId(id);
@@ -678,11 +686,11 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
         </div>
       )}
 
-      {/* Mobile first-tap Bottom Sheet: View profile / Show their line / This is me / Comment */}
+      {/* Mobile first-tap flush Bottom Sheet: View profile / Show family tree / This is me / Comment */}
       {isMobile && tapSheetPerson && !showProfileCard && (
-        <div className="no-print fixed inset-x-0 bottom-0 z-40 p-3 pb-4 pointer-events-none">
-          <div className="pointer-events-auto floating-pill rounded-3xl p-4 shadow-2xl space-y-3 bg-white">
-            <div className="w-10 h-1 rounded-full bg-[#DCD9D0] mx-auto -mt-1" aria-hidden="true" />
+        <div className="no-print fixed inset-x-0 bottom-0 z-40 pointer-events-none">
+          <div className="pointer-events-auto rounded-t-3xl rounded-b-none border-t border-[#E5E5E0] px-4 pt-3 pb-6 shadow-2xl space-y-3 bg-white">
+            <div className="w-10 h-1 rounded-full bg-[#DCD9D0] mx-auto" aria-hidden="true" />
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -742,11 +750,15 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
                 onClick={() => {
                   setSelectedId(tapSheetPerson.id);
                   setTapSheetPersonId(null);
-                  setScrollToPersonRequest({ personId: tapSheetPerson.id, nonce: Date.now() });
+                  setShowLineRequest({
+                    personId: tapSheetPerson.id,
+                    mode: validPinnedMeId === tapSheetPerson.id ? 'me' : 'line',
+                    nonce: Date.now(),
+                  });
                 }}
                 className="min-h-[42px] rounded-xl border border-[#E5E5E0] bg-white text-[#1C1917] text-xs font-semibold cursor-pointer"
               >
-                Show their line
+                {validPinnedMeId === tapSheetPerson.id ? 'Show my family tree' : 'Show family tree'}
               </button>
               <button
                 type="button"

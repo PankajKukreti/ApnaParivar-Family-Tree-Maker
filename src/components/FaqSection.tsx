@@ -1,30 +1,62 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-const FAQ_ITEMS = [
+const FAQ_ITEMS: Array<{ q: string; a: React.ReactNode }> = [
+  {
+    q: 'Is ApnaParivar free?',
+    a: (
+      <>
+        <strong className="font-semibold text-[#1C1917]">Yes, free forever.</strong> No subscription, no ads, and no paid features — you can also back up privately to your own Google Sheet at zero cost.
+      </>
+    ),
+  },
   {
     q: 'Where is my family tree saved?',
-    a: 'Everything saves automatically on this device. No account or paid service is needed. Open Settings anytime to download your tree as a safe copy or upload it on another device.',
+    a: (
+      <>
+        Everything saves <strong className="font-semibold text-[#1C1917]">automatically on this device</strong>. No account is needed. Sign in with Google inside the <strong className="font-semibold text-[#1C1917]">☰ Menu</strong> anytime to back it up to your own private Google Sheet.
+      </>
+    ),
+  },
+  {
+    q: 'Is my family data private?',
+    a: (
+      <>
+        <strong className="font-semibold text-[#1C1917]">Yes.</strong> Your family tree never goes to a public database. When you create a shared view-only link, it is <strong className="font-semibold text-[#1C1917]">locked with your password</strong> before leaving your phone, and private notes starting with “Check:” are removed automatically.
+      </>
+    ),
   },
   {
     q: 'How do I highlight parents, grandparents, and great-grandparents?',
-    a: 'Click any person card to light up their family line all the way to the top. The row labels and relationship tags update automatically from that person’s point of view.',
+    a: (
+      <>
+        <strong className="font-semibold text-[#1C1917]">Tap any person</strong> to highlight their family line and fade everyone else to grey. Pin yourself with <strong className="font-semibold text-[#1C1917]">This is me</strong> to see labels like <strong className="font-semibold text-[#1C1917]">Father</strong> and <strong className="font-semibold text-[#1C1917]">Your grandfather</strong>.
+      </>
+    ),
   },
   {
-    q: 'How do I zoom and move around without zooming the browser?',
-    a: 'Use your mouse wheel or two fingers to move across the canvas, and Ctrl + scroll (or pinch) to zoom smoothly into the tree only. You can also switch to the Hand tool (H) or hold Space while dragging.',
-  },
-  {
-    q: 'How does printing work for a big family tree?',
-    a: 'Printing uses clean, ink-friendly pages capped at 4 generations per page with crisp step-lines and generation markers on the right. Continuation pages repeat the joining row, and the saved PDF is named after the selected person.',
+    q: 'How does PDF download work?',
+    a: (
+      <>
+        Every download creates a clean <strong className="font-semibold text-[#1C1917]">A4 landscape PDF</strong> with a faint watermark, a QR code on every page, and an optional <strong className="font-semibold text-[#1C1917]">open password</strong>. <strong className="font-semibold text-[#1C1917]">Printing is allowed</strong> for anyone with the password, while editing and copying stay blocked.
+      </>
+    ),
   },
   {
     q: 'Can I search by nickname or find Late elders?',
-    a: 'Yes. Press / or click Search in the bottom bar, then type a full name, title, nickname, city, or Late to jump straight to that person.',
+    a: (
+      <>
+        <strong className="font-semibold text-[#1C1917]">Yes.</strong> Type a full name, nickname, city, or <strong className="font-semibold text-[#1C1917]">Late</strong> in the search bar to jump straight to that person.
+      </>
+    ),
   },
   {
     q: 'How do View only and Edit Mode work?',
-    a: 'View only lets relatives explore, search, copy details, print, and send suggested corrections without changing the tree. Switch to Edit Mode to add spouses and kids, upload photos, undo changes, and review suggestions.',
+    a: (
+      <>
+        <strong className="font-semibold text-[#1C1917]">View only</strong> lets family explore, search, and send notes without accidentally changing anything. Switch to <strong className="font-semibold text-[#1C1917]">Edit Mode</strong> to add relatives, upload photos, and undo changes anytime.
+      </>
+    ),
   },
 ];
 
@@ -60,7 +92,7 @@ export function FaqSection({ embedded = false }: { embedded?: boolean }) {
               </button>
               <div className="faq-accordion" data-open={isOpen}>
                 <div className="faq-accordion-inner">
-                  <p className="pb-4 text-sm text-[#66635E] leading-relaxed max-w-2xl">
+                  <p className="pb-4 text-sm text-[#57544F] leading-relaxed max-w-2xl">
                     {item.a}
                   </p>
                 </div>

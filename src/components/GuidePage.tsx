@@ -6,11 +6,19 @@ interface GuidePageProps {
   onBack: () => void;
 }
 
+/** Plain non-clickable shortcut text (so users never mistake hints for buttons). */
+function ShortcutHint({ text }: { text: string }) {
+  return (
+    <p className="text-[11px] text-[#78746E] leading-snug">
+      Tip: <span className="font-semibold text-[#44403C]">{text}</span>
+    </p>
+  );
+}
+
 export function GuidePage({ onBack }: GuidePageProps) {
   return (
     <div className="min-h-screen dot-canvas text-[#1C1917] px-4 sm:px-8 py-6 no-print smooth-500">
       <div className="max-w-5xl mx-auto space-y-6">
-        {/* Clean top back bar */}
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
@@ -22,7 +30,6 @@ export function GuidePage({ onBack }: GuidePageProps) {
           </button>
         </div>
 
-        {/* Intro Card inspired directly by the reference Quick Tips guide */}
         <section className="bg-white border border-[#E5E5E0] rounded-3xl p-6 sm:p-10 shadow-sm">
           <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#1C1917] leading-tight">
             Family Tree Guide
@@ -55,27 +62,25 @@ export function GuidePage({ onBack }: GuidePageProps) {
                 What You Can Do
               </h2>
               <p className="text-sm text-[#44403C] leading-relaxed">
-                Highlight ancestors, add spouses and kids, search nicknames, save on this device, and print readable pages.
+                Highlight ancestors, add spouses and kids, search nicknames, save on this device, and download readable PDFs.
               </p>
             </div>
           </div>
         </section>
 
-        {/* Quick Tips Visual Cards (2-column airy grid matching screenshot!) */}
         <div>
           <span className="inline-block px-3.5 py-1 rounded-full bg-[#E5E5E0] text-[#1C1917] text-xs font-semibold mb-4">
             Quick Tips
           </span>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Card 1: Select & Highlight */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
+              <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Select &amp; Highlight</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
                   Click any person to light up Parents, Grandparents, and Great-Grandparents. Everything updates from their view.
                 </p>
-                <span className="keycap">V</span>
+                <ShortcutHint text="tap any card, or press V on a keyboard" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <div className="w-12 h-5 rounded bg-[#FBE082] border border-[#E5BE42]" />
@@ -88,17 +93,13 @@ export function GuidePage({ onBack }: GuidePageProps) {
               </div>
             </div>
 
-            {/* Card 2: Hand Pan & Zoom */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
-                <h3 className="text-base font-bold text-[#1C1917]">Pan &amp; Zoom</h3>
+              <div className="space-y-2 flex-1">
+                <h3 className="text-base font-bold text-[#1C1917]">Move &amp; Zoom</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Drag freely with the Hand tool or hold Space. Pinch or Ctrl + scroll zooms only the tree, never your browser.
+                  Drag anywhere on the screen to move around. Pinch or scroll to zoom only the tree, never your browser.
                 </p>
-                <div className="flex items-center gap-1.5">
-                  <span className="keycap">H</span>
-                  <span className="keycap">Space</span>
-                </div>
+                <ShortcutHint text="on a computer, hold Space while dragging" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-2">
                 <Hand className="w-7 h-7 text-[#14532D]" />
@@ -108,14 +109,13 @@ export function GuidePage({ onBack }: GuidePageProps) {
               </div>
             </div>
 
-            {/* Card 3: Quick Search */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
+              <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Find Anyone Fast</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Search by full name, title, nickname, city, or type &ldquo;Late&rdquo; to find elders and glide right to them.
+                  Search by full name, title, nickname, city, or type &ldquo;Late&rdquo; to find elders and jump right to them.
                 </p>
-                <span className="keycap">/</span>
+                <ShortcutHint text="on a computer, press / to start searching" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex items-center justify-center p-2">
                 <div className="w-full rounded-lg bg-white border border-[#E5E5E0] px-2 py-1.5 flex items-center gap-1.5 text-[10px] text-[#66635E]">
@@ -125,14 +125,13 @@ export function GuidePage({ onBack }: GuidePageProps) {
               </div>
             </div>
 
-            {/* Card 4: Add Spouse & Kids */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
+              <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Add Spouse &amp; Kids</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
                   Turn on Edit Mode to add a 1st or 2nd spouse, add boy/girl mixes in one go, or copy a similar child row.
                 </p>
-                <span className="keycap">Edit</span>
+                <ShortcutHint text="tap Edit Mode in the toolbar" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <UserPlus className="w-6 h-6 text-[#14532D]" />
@@ -143,14 +142,13 @@ export function GuidePage({ onBack }: GuidePageProps) {
               </div>
             </div>
 
-            {/* Card 5: Undo & Redo */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
+              <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Safe Auto-Save &amp; Undo</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Every change saves right away on this device. Made a mistake? Press Undo to step back safely.
+                  Every change saves right away on this device. Made a mistake? Step back safely with Undo.
                 </p>
-                <span className="keycap">Ctrl + Z</span>
+                <ShortcutHint text="on a computer, press Ctrl + Z to undo" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <Undo2 className="w-6 h-6 text-[#14532D]" />
@@ -158,24 +156,22 @@ export function GuidePage({ onBack }: GuidePageProps) {
               </div>
             </div>
 
-            {/* Card 6: Print Multi-Page PDF */}
             <div className="bg-white border border-[#E5E5E0] rounded-2xl p-5 flex items-center justify-between gap-4 shadow-xs">
-              <div className="space-y-2.5 flex-1">
-                <h3 className="text-base font-bold text-[#1C1917]">Print for Elders</h3>
+              <div className="space-y-2 flex-1">
+                <h3 className="text-base font-bold text-[#1C1917]">Download Printable PDF</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Open Settings to print clean white pages (4 generations per page) named automatically after the selected person.
+                  Download clean A4 PDF pages you can keep, share on WhatsApp, or print for family elders.
                 </p>
-                <span className="keycap">Print</span>
+                <ShortcutHint text="tap Download from the top or bottom bar" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <Printer className="w-6 h-6 text-[#14532D]" />
-                <span className="text-[9px] text-[#66635E]">Page 1 of 2</span>
+                <span className="text-[9px] text-[#66635E]">A4 PDF</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Clean FAQ & Feedback on the dedicated guide page */}
         <div className="bg-white border border-[#E5E5E0] rounded-3xl p-6 sm:p-8 shadow-sm space-y-8">
           <FaqSection embedded />
           <hr className="border-[#E5E5E0]" />

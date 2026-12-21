@@ -43,6 +43,7 @@ import {
   sanitizeText,
 } from '../utils/storage';
 import { getDefaultCoverForPerson, getSampleGalleryForPerson, isExampleFamilyPerson } from '../assets/sampleImages';
+import { AppLang, t } from '../utils/i18n';
 import { AvatarCircle } from './AvatarCircle';
 
 interface MemberDrawerProps {
@@ -52,6 +53,10 @@ interface MemberDrawerProps {
   selection: SelectionContext;
   showDemoBanner?: boolean;
   pinnedMeId?: string | null;
+  lang?: AppLang;
+  mobileSheetMode?: 'peek' | 'full';
+  onChangeMobileSheetMode?: (mode: 'peek' | 'full') => void;
+  onShowFamilyTree?: (personId: string) => void;
   onTogglePinMe?: (personId: string) => void;
   onClose: () => void;
   onJumpToPerson: (personId: string) => void;
@@ -77,6 +82,10 @@ export function MemberDrawer({
   selection,
   showDemoBanner = false,
   pinnedMeId = null,
+  lang = 'en',
+  mobileSheetMode = 'full',
+  onChangeMobileSheetMode,
+  onShowFamilyTree,
   onTogglePinMe,
   onClose,
   onJumpToPerson,
@@ -113,6 +122,7 @@ export function MemberDrawer({
   const albumInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const touchStartYRef = useRef<number | null>(null);
 
   useEffect(() => {
     setEditingName(false);
@@ -279,40 +289,159 @@ export function MemberDrawer({
   );
 
   const activeLightboxItem = lightboxIndex !== null ? galleryItems[lightboxIndex] : null;
+  const isMobilePeek = mobileSheetMode === 'peek';
+
+  const handleSheetTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleSheetTouchEnd = (e: React.TouchEvent) => {
+    const startY = touchStartYRef.current;
+    touchStartYRef.current = null;
+    if (startY === null || e.changedTouches.length !== 1) return;
+    const dy = e.changedTouches[0].clientY - startY;
+    if (Math.abs(dy) < 42) return;
+    if (dy < 0 && isMobilePeek) {
+      onChangeMobileSheetMode?.('full');
+    } else if (dy > 0) {
+      if (!isMobilePeek && onChangeMobileSheetMode) {
+        onChangeMobileSheetMode('peek');
+      } else {
+        onClose();
+      }
+    }
+  };
 
   return (
     <>
+      {/* Subtle tap-outside backdrop on phones */}
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className={`md:hidden fixed inset-0 z-40 transition-opacity duration-200 ${
+          isMobilePeek ? 'bg-black/15' : 'bg-black/35'
+        }`}
+      />
+
       <aside
         aria-label="Selected family member profile"
-        className={`fixed z-50 flex flex-col overflow-hidden smooth-500 no-print inset-0 max-h-none rounded-none bg-white md:floating-pill md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
-          showDemoBanner ? 'md:top-[90px]' : 'md:top-[72px]'
-        }`}
+        className={`fixed z-50 flex flex-col overflow-hidden smooth-500 no-print bg-white inset-x-0 bottom-0 rounded-t-3xl rounded-b-none shadow-2xl border-t border-[#E5E5E0] md:border md:floating-pill md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
+          isMobilePeek ? 'max-h-[58vh]' : 'max-h-[92vh]'
+        } ${showDemoBanner ? 'md:top-[90px]' : 'md:top-[72px]'}`}
       >
-        {/* Compact sticky mobile top bar so photos & header scroll naturally without clipping */}
-        <div className="md:hidden sticky top-0 z-20 h-12 px-2 bg-white border-b border-[#EFECE6] flex items-center justify-between gap-2 shrink-0">
+        {/* Single clean mobile drag handle + single close × (swipe up to expand, down to collapse/close) */}
+        <div
+          onTouchStart={handleSheetTouchStart}
+          onTouchEnd={handleSheetTouchEnd}
+          className="md:hidden sticky top-0 z-20 bg-white pt-2 pb-1.5 px-4 flex flex-col items-center shrink-0 touch-none"
+        >
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Back to family list"
-            className="h-9 px-2 rounded-full text-[#1C1917] hover:bg-[#F5F5F1] text-[13px] font-medium inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            onClick={() => onChangeMobileSheetMode?.(isMobilePeek ? 'full' : 'peek')}
+            aria-label={isMobilePeek ? 'Expand profile' : 'Minimize profile'}
+            className="w-12 h-3 flex items-center justify-center cursor-pointer"
           >
-            <ChevronLeft className="w-4 h-4" />
-            Back
+            <span className="w-10 h-1 rounded-full bg-[#D6D3CB]" />
           </button>
-          <span className="text-[13.5px] font-semibold text-[#1C1917] truncate text-center flex-1">
-            {person.name}
-          </span>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close profile"
-            className="w-9 h-9 rounded-full text-[#57544F] hover:bg-[#F5F5F1] flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Close"
+            className="absolute top-2 right-2.5 w-9 h-9 rounded-full text-[#57544F] hover:bg-[#F5F5F1] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-white pb-6 md:pb-0 md:bg-transparent">
+        {/* Mobile PEEK mode: compact preview + parents + Show tree + This is me + View profile */}
+        {isMobilePeek && (
+          <div
+            onTouchStart={handleSheetTouchStart}
+            onTouchEnd={handleSheetTouchEnd}
+            className="md:hidden overflow-y-auto bg-white pb-5"
+          >
+            <div className="relative h-14 w-full bg-[#ECECE6] overflow-hidden">
+              <img src={coverSrc} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+            </div>
+            <div className="px-4 -mt-7 relative z-10 space-y-3">
+              <div className="flex items-end gap-3">
+                <div className="rounded-full ring-[3px] ring-white shadow-sm bg-white shrink-0">
+                  <AvatarCircle person={person} size="md" />
+                </div>
+                <div className="min-w-0 flex-1 pb-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h2 className="font-display text-[19px] font-semibold text-[#1C1917] leading-tight truncate">
+                      {fullName}
+                    </h2>
+                    {relationToMe && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#14532D] text-white text-[10px] font-semibold shrink-0">
+                        <Pin className="w-2.5 h-2.5" />
+                        {relationToMe}
+                      </span>
+                    )}
+                  </div>
+                  {person.nickname && !unknownName && (
+                    <p className="text-[11.5px] text-[#78746E] truncate">“{person.nickname}”</p>
+                  )}
+                </div>
+              </div>
+
+              {parentIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 text-xs text-[#14532D]">
+                  <span>{person.gender === 'female' ? 'Daughter of' : 'Son of'}</span>
+                  {parentIds.map((pid, idx) => (
+                    <span key={pid} className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onJumpToPerson(pid)}
+                        className="font-semibold underline underline-offset-2 cursor-pointer"
+                      >
+                        {formatFullName(data.people[pid])}
+                      </button>
+                      {idx < parentIds.length - 1 && <span>&amp;</span>}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeMobileSheetMode?.('full')}
+                  className="min-h-[44px] rounded-xl bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
+                >
+                  {t(lang, 'viewProfile')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onShowFamilyTree?.(personId)}
+                  className="min-h-[44px] rounded-xl border border-[#E5E5E0] bg-white text-[#1C1917] text-xs font-semibold cursor-pointer"
+                >
+                  {isPinnedMe ? t(lang, 'showMyTree') : t(lang, 'showFamilyTree')}
+                </button>
+              </div>
+
+              {onTogglePinMe && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePinMe(personId)}
+                  className={`w-full min-h-[40px] rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                    isPinnedMe
+                      ? 'bg-[#EEF5F0] border-[#14532D]/35 text-[#14532D]'
+                      : 'bg-white border-[#E5E5E0] text-[#44403C]'
+                  }`}
+                >
+                  <Pin className="w-3.5 h-3.5" />
+                  {isPinnedMe ? t(lang, 'pinnedAsMe') : t(lang, 'thisIsMe')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className={`${isMobilePeek ? 'hidden md:block' : 'block'} flex-1 overflow-y-auto bg-white pb-8 md:pb-0 md:bg-transparent`}>
           {/* 1. Profile Cover Photo Banner */}
           <div className="relative h-32 md:h-28 w-full bg-[#ECECE6] overflow-hidden shrink-0">
             <img
@@ -508,7 +637,7 @@ export function MemberDrawer({
               </div>
             )}
 
-            {/* 5. Profile Photo Gallery Strip */}
+            {/* 5. Profile Photo Gallery Strip — hide empty box when there are no photos yet */}
             <div className="mt-5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-[#57544F]">
@@ -520,51 +649,54 @@ export function MemberDrawer({
                   className="text-[11px] font-medium text-[#14532D] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <ImagePlus className="w-3.5 h-3.5" />
-                  Add photo
+                  + Add photo
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                {galleryItems.map((item, idx) => (
-                  <figure
-                    key={item.id}
-                    className="group relative rounded-xl overflow-hidden border border-[#E5E5E0] bg-[#F5F5F1] aspect-[4/3]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setLightboxIndex(idx)}
-                      className="block w-full h-full cursor-pointer"
-                      aria-label={`View photo: ${item.caption}`}
+              {galleryItems.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
+                  {galleryItems.map((item, idx) => (
+                    <figure
+                      key={item.id}
+                      className="group relative rounded-xl overflow-hidden border border-[#E5E5E0] bg-[#F5F5F1] aspect-[4/3]"
                     >
-                      <img
-                        src={item.dataUrl}
-                        alt={item.caption}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover hover:scale-105 smooth-500"
-                      />
-                    </button>
-                    {!usingSampleGallery && roleMode === 'master' && (
                       <button
                         type="button"
-                        onClick={() => onRemoveAlbumPhoto(personId, item.id)}
-                        aria-label={`Remove ${item.caption}`}
-                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 smooth-500 cursor-pointer"
+                        onClick={() => setLightboxIndex(idx)}
+                        className="block w-full h-full cursor-pointer"
+                        aria-label={`View photo: ${item.caption}`}
                       >
-                        <X className="w-3 h-3" />
+                        <img
+                          src={item.dataUrl}
+                          alt={item.caption}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover hover:scale-105 smooth-500"
+                        />
                       </button>
-                    )}
-                  </figure>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setShowAddPhotoBox(true)}
-                  className="aspect-[4/3] rounded-xl border border-dashed border-[#CFCFC8] hover:border-[#14532D]/50 hover:bg-[#F3F8F5] text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer"
-                >
-                  <ImagePlus className="w-4 h-4" />
-                  <span className="text-[10px] font-medium">Add</span>
-                </button>
-              </div>
+                      {!usingSampleGallery && roleMode === 'master' && (
+                        <button
+                          type="button"
+                          onClick={() => onRemoveAlbumPhoto(personId, item.id)}
+                          aria-label={`Remove ${item.caption}`}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 smooth-500 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </figure>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowAddPhotoBox(true)}
+                    className="aspect-[4/3] rounded-xl border border-dashed border-[#CFCFC8] hover:border-[#14532D]/50 hover:bg-[#F3F8F5] text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    <span className="text-[10px] font-medium">Add</span>
+                  </button>
+                </div>
+              )}
 
               {showAddPhotoBox && (
                 <div className="p-3 rounded-xl bg-[#F7F7F4] border border-[#E5E5E0] space-y-2">
@@ -780,59 +912,54 @@ export function MemberDrawer({
               </div>
             </div>
 
-            {/* 7. Quiet Secondary Actions tucked neatly underneath the profile */}
-            <div className="mt-6 pt-4 border-t border-[#EAE9E4] space-y-2.5">
-              <div className="flex flex-wrap gap-2">
+            {/* 7. Balanced Action Buttons (2-column grid on mobile, compact row on desktop) */}
+            <div className="mt-6 pt-4 border-t border-[#EAE9E4]">
+              <div className="grid grid-cols-2 md:flex md:flex-wrap gap-2">
                 {canAddParents && (
                   <button
                     type="button"
                     onClick={() => onOpenAddParents(personId)}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
                   >
-                    <UserPlus className="w-3.5 h-3.5 text-[#57544F]" />
-                    Add Parents
+                    <UserPlus className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
+                    <span className="truncate">Add Parents</span>
                   </button>
                 )}
                 {canAddSecondSpouse && (
                   <button
                     type="button"
                     onClick={() => onOpenAddSpouse(personId)}
-                    className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
                   >
-                    <Heart className="w-3.5 h-3.5 text-[#57544F]" />
-                    {unions.length === 1 ? 'Add 2nd Spouse' : 'Add Spouse'}
+                    <Heart className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
+                    <span className="truncate">{unions.length === 1 ? 'Add 2nd Spouse' : 'Add Spouse'}</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => onOpenAddChildren(personId)}
-                  className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
                 >
-                  <UserPlus className="w-3.5 h-3.5 text-[#57544F]" />
-                  Add Children
+                  <UserPlus className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
+                  <span className="truncate">Add Children</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onDuplicateSibling(personId)}
-                  className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
                 >
-                  <Users className="w-3.5 h-3.5 text-[#57544F]" />
-                  Copy Person
+                  <Users className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
+                  <span className="truncate">Copy Person</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyName}
-                  className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
                 >
-                  {copiedName ? <Check className="w-3.5 h-3.5 text-[#14532D]" /> : <Copy className="w-3.5 h-3.5 text-[#57544F]" />}
-                  {copiedName ? 'Copied' : 'Copy Name'}
+                  {copiedName ? <Check className="w-3.5 h-3.5 text-[#14532D] shrink-0" /> : <Copy className="w-3.5 h-3.5 text-[#57544F] shrink-0" />}
+                  <span className="truncate">{copiedName ? 'Copied' : 'Copy Name'}</span>
                 </button>
               </div>
-              {roleMode === 'guest' && (
-                <p className="text-[11px] text-[#78746E]">
-                  Clicking any add or edit button turns on Edit Mode automatically.
-                </p>
-              )}
             </div>
 
             {/* View-only Suggestion Form */}
