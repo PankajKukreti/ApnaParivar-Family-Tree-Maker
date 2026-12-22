@@ -1,6 +1,18 @@
-# RULES.md — Engineering & Product Rulebook
+# RULES.md — Simple Build & Product Rulebook (`ApnaParivar`)
 
-This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti** — `https://github.com/PankajKukreti/`). All master rules and established product decisions below must be preserved strictly.
+> ## **LIVE WORKING LINK (Only Official URL)**
+> # **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
+>
+> **Current Version:** `v10.1 · 22 Dec 2026`  
+> **GitHub Repo:** `https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker`  
+> **GitHub Description:** *Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, and download watermarked A4 PDFs.*
+
+### Read First — 5 Simple Rules (For Humans & AI)
+1. **Use only the one live link above.** Never write old `/apnaparivar/` URLs anywhere.
+2. **Keep it simple & free.** Plain everyday English, no jargon, no ads, no paid APIs, no secret keys in code.
+3. **Never break approved screens.** Change only what is asked; keep desktop and mobile parity.
+4. **Always bump version & cache.** Update `APP_VERSION` in `src/App.tsx`, `CACHE_NAME` in `public/sw.js`, and list changed files for GitHub upload.
+5. **Check live & build cleanly.** Run build + lint checks after every code edit.
 
 ---
 
@@ -190,7 +202,7 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 - **Single source of truth for card size:** Call `setCompactCards(namesOnly)` **synchronously inside `useMemo` before `computeTreeLayout(...)`** — NEVER inside `useEffect`, so render dimensions and layout coordinates NEVER disagree.
 - **2-Pass SVG Layering:** Draw ALL faded/inactive grey connectors FIRST, ALL active `#14532D` green connectors (with subtle `#F7F7F5` halo) SECOND; draw ALL inactive marriage bridges FIRST, ALL active green bridges SECOND. Active path must never be sliced by grey lines.
 - **Zero double-nested boxes:** Couple grouping uses a soft borderless tint only (`opacity: 0.48`).
-- **Readable default zoom:** Big trees never open at `10%` dots — open centered on `pinnedMeId` (or top root) at `>= 0.55` (`namesOnly`) / `>= 0.65` (photos). The `%` button fits the entire tree on demand.
+- **Readable default zoom:** Superseded by **v10.1** below (text-readability `100%` baseline showing 3–4+ boxes clearly).
 
 ### Parity, Clarity & Safety Rules
 - **Desktop = Mobile Parity:** Same features, same rules, adapted cleanly to screen size (`☰` Menu opens as a floating rounded card below the top-left pill on desktop, edge-swipe/drawer on mobile with swipe-left to close).
@@ -204,6 +216,20 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 - **Mobile keyboard ergonomics:** `enterKeyHint="done"` on search/text inputs; hide floating bottom dock while typing in Search; `Swipe left/right/down` inside Photo Lightbox.
 - **PWA / Auth / Sign-Out Safety:**
   - Always show `window.location.hostname` in inline sign-in errors, plus manual **`Try full-page sign-in`** and **`Copy link for browser`** fallback buttons.
-  - Service worker (`apnaparivar-cache-v10`) excludes `/__/auth/`; safe **`Check for update`** button next to version stamp (`v10 · 22 Dec 2026`) refreshes only code cache, never user data.
+  - Service worker (`apnaparivar-cache-v11` in `public/sw.js`) excludes `/__/auth/`; safe **`Check for update`** button next to version stamp (`v10.1 · 22 Dec 2026`) refreshes only code cache, never user data.
   - **Sign out** lives quietly at the bottom of the Menu, warns if `hasUnsavedSheetChanges`, clears ALL private `localStorage` keys (`clearPrivateStorageKeys()`), skips auto-save overwrite, and resets cleanly to the Example family.
   - `beforeunload` warning triggers **only** when `hasUnsavedSheetChanges` is true.
+
+---
+
+## Decisions added 22 Dec 2026 — v10.1 (Readability, Search & Preview Protection)
+
+- **Text-based `100%` zoom baseline:** Opening zoom adapts automatically to screen size and card mode (`getReadableZoom` in `TreeCanvas.tsx`) so card names read comfortably (~15.5–16.5px on screen) with at least **3–4+ boxes visible**, normalized as **`100%`** on every screen. Clicking **`100%`** toggles between full-tree overview and comfortable reading size. Title/subtitle always clears the top search bar.
+- **Search highlights only (Desktop, Mobile & Shared Links):** Searching a name zooms/scrolls to that person and highlights their line **without** opening their profile drawer/sheet. Profiles open **only when you click the person**. Focus jumps fire strictly once per search/click nonce so editing never hijacks pan/zoom.
+- **Short search disambiguation (`s/o` / `d/o` / `h/o` / `w/o`):** Every search dropdown row shows a short relative hint (`s/o Father` or Mother fallback; `h/o` / `w/o Spouse` when parents are absent/external), highlighted in Forest Green when two or more people share the same name.
+- **Separate `"Not Known"` placeholders:** Spreadsheet imports never merge `"Not Known"` / `"Unknown"` entries across unrelated branches.
+- **Low-res protected PDF previews:** `PrintPreviewModal` renders intentionally low-resolution (`0.5x`, JPEG `0.42`, softly blurred) previews onto shielded non-draggable `<canvas>` elements with right-click/long-press/Pinterest-save blocked. Sharp high-resolution PDFs are served **only** via **`Download PDF`**.
+- **No cut-off `Great-Great-Great...` badges:** On desktop cards, repeated `Great-` labels shorten cleanly (e.g., **`3× Gt. G-Father`**, **`3× Gt. G-Mother`**) so you always see both count and relationship; hovering shows the full wording (`Great-Great-Great-Grandfather`).
+- **Short horizontal photo cards on big trees:** For large families (`60+` people / `5+` generations) in **With photos** mode, cards switch to a compact `152 × 64px` horizontal layout (small photo circle on the left **only** when the person has a photo — skipping empty grey circles!), cutting vertical tree height nearly in half. Small families keep classic `148 × 152px` portrait cards.
+- **Continuous marriage-to-children line:** Every couple with children drawn below now has a clean vertical stem connecting the **`+`** marriage circle down to their children's branch line (highlighting in Forest Green together when selected).
+
