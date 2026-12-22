@@ -46,6 +46,7 @@ import {
   computeTreeLayout,
   formatFullName,
   getParentIds,
+  getSearchRelationHint,
   getUnionsForPerson,
   isUnknownName,
   normalizeSearchName,
@@ -130,7 +131,7 @@ import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 /** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v10 · 22 Dec 2026';
+const APP_VERSION = 'v10.1 · 22 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -189,7 +190,8 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<ActiveModal>({ type: 'none' });
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number } | null>(null);
+  const [desktopProfileOpen, setDesktopProfileOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number; withDrawer?: boolean } | null>(null);
   const [isViewOffCenter, setIsViewOffCenter] = useState(false);
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [encouragementState, setEncouragementState] = useState(() => trackEncouragementVisit());
@@ -272,6 +274,7 @@ export default function App() {
     settingsOpen: false,
     showGuide: false,
     mobileSheetMode: null as 'peek' | 'full' | null,
+    desktopProfileOpen: false,
     selectedId: null as string | null,
   });
 
@@ -581,7 +584,7 @@ export default function App() {
   );
   // Set card dimensions SYNCHRONOUSLY before computeTreeLayout so render and layout NEVER disagree!
   const layout = useMemo(() => {
-    setCompactCards(namesOnly);
+    setCompactCards(namesOnly, isBigFamily);
     return computeTreeLayout(
       data,
       generations,
@@ -590,7 +593,7 @@ export default function App() {
       selection,
       branchThemes
     );
-  }, [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly]);
+  }, [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly, isBigFamily]);
 
   useEffect(() => {
     if (selectedId && !data.people[selectedId]) {
@@ -634,10 +637,11 @@ export default function App() {
       computeTreeSignature(data) !== shareMeta.lastSharedSignature
   );
 
-  // Clicking a person smoothly zooms IN; clearing / Esc smoothly zooms back OUT to fit!
-  const focusPerson = useCallback((personId: string | null) => {
+  // Clicking a person zooms & highlights; openDrawer=false keeps profile closed on search / "Me" jumps!
+  const focusPerson = useCallback((personId: string | null, openDrawer = true) => {
     setSelectedId(personId);
-    setFocusRequest({ personId, nonce: Date.now() });
+    setDesktopProfileOpen(Boolean(personId) && openDrawer);
+    setFocusRequest({ personId, nonce: Date.now(), withDrawer: Boolean(personId) && openDrawer });
     if (!personId) {
       setDirectLineOnly(false);
       setMobileSheetMode(null);
@@ -730,7 +734,8 @@ export default function App() {
       setMobileSheetMode('peek');
       setScrollToPersonRequest({ personId: validPinnedMeId, nonce: Date.now() });
     } else {
-      setFocusRequest({ personId: validPinnedMeId, nonce: Date.now() });
+      setDesktopProfileOpen(false);
+      setFocusRequest({ personId: validPinnedMeId, nonce: Date.now(), withDrawer: false });
     }
   }, [validPinnedMeId, isMobileViewport]);
 
@@ -764,7 +769,8 @@ export default function App() {
       setMobileSheetMode(null);
       setScrollToPersonRequest({ personId, nonce: Date.now() });
     } else {
-      focusPerson(personId);
+      // Desktop search ALSO only highlights & zooms cleanly centered — profile opens ONLY when clicked!
+      focusPerson(personId, false);
     }
   };
 
@@ -794,6 +800,8 @@ export default function App() {
           setSearchOpen(false);
         } else if (showGuide) {
           setShowGuide(false);
+        } else if (desktopProfileOpen && !isMobileViewport) {
+          setDesktopProfileOpen(false);
         } else if (selectedId) {
           focusPerson(null);
         }
@@ -829,7 +837,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, searchOpen, showGuide, selectedId, isEditMode, handleUndo, handleRedo, focusPerson]);
+  }, [showExitConfirm, activeModal.type, mobileMenuOpen, settingsOpen, searchOpen, showGuide, desktopProfileOpen, isMobileViewport, selectedId, isEditMode, handleUndo, handleRedo, focusPerson]);
 
   // Keep latest UI overlay state accessible inside our single popstate guard listener
   useEffect(() => {
@@ -841,9 +849,10 @@ export default function App() {
       settingsOpen,
       showGuide,
       mobileSheetMode,
+      desktopProfileOpen,
       selectedId,
     };
-  }, [showExitConfirm, pendingPinPersonId, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileSheetMode, selectedId]);
+  }, [showExitConfirm, pendingPinPersonId, activeModal.type, mobileMenuOpen, settingsOpen, showGuide, mobileSheetMode, desktopProfileOpen, selectedId]);
 
   // Smart phone Back button guard: close overlays step-by-step, then ask before exiting
   useEffect(() => {
@@ -1753,36 +1762,46 @@ export default function App() {
                     </div>
                   ) : (
                     <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-72 overflow-y-auto p-1.5">
-                      {searchResults.map((p) => (
-                        <li key={p.id}>
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSelectSearch(p.id)}
-                            className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center gap-2.5 cursor-pointer"
-                          >
-                            <AvatarCircle person={p} size="xs" />
-                            <span className="min-w-0 flex-1">
-                              <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
-                                {p.isLate && (
-                                  <span
-                                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <span className="truncate">{formatFullName(p)}</span>
-                              </span>
-                              {(p.nickname || p.hometown) && (
-                                <span className="block text-[11px] text-[#78746E] truncate">
-                                  {p.nickname ? `“${p.nickname}”` : ''}
-                                  {p.nickname && p.hometown ? ' · ' : ''}
-                                  {p.hometown || ''}
+                      {searchResults.map((p) => {
+                        const cleanKey = normalizeSearchName(p.name);
+                        const hasSameName =
+                          Boolean(cleanKey) &&
+                          searchResults.filter((other) => normalizeSearchName(other.name) === cleanKey).length > 1;
+                        const relHint = getSearchRelationHint(data, p.id);
+                        const subParts = [relHint, p.nickname ? `“${p.nickname}”` : '', p.hometown || ''].filter(Boolean);
+                        return (
+                          <li key={p.id}>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSelectSearch(p.id)}
+                              className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center gap-2.5 cursor-pointer"
+                            >
+                              <AvatarCircle person={p} size="xs" />
+                              <span className="min-w-0 flex-1">
+                                <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
+                                  {p.isLate && (
+                                    <span
+                                      className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span className="truncate">{formatFullName(p)}</span>
                                 </span>
-                              )}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
+                                {subParts.length > 0 && (
+                                  <span
+                                    className={`block text-[11px] truncate ${
+                                      hasSameName && relHint ? 'text-[#14532D] font-medium' : 'text-[#78746E]'
+                                    }`}
+                                  >
+                                    {subParts.join(' · ')}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -2453,7 +2472,7 @@ export default function App() {
           {/* Single Unified Person Profile Sheet (Desktop side drawer / Mobile flush bottom sheet with peek & full snap heights) */}
           <MemberDrawer
             data={data}
-            personId={isMobileViewport && !mobileSheetMode ? null : selectedId}
+            personId={(isMobileViewport ? !mobileSheetMode : !desktopProfileOpen) ? null : selectedId}
             roleMode={roleMode}
             selection={selection}
             showDemoBanner={showDemoBanner}
@@ -2476,7 +2495,7 @@ export default function App() {
               if (isMobileViewport) {
                 setMobileSheetMode(null);
               } else {
-                focusPerson(null);
+                setDesktopProfileOpen(false);
               }
             }}
             onJumpToPerson={(id) => {
@@ -2484,7 +2503,7 @@ export default function App() {
                 setSelectedId(id);
                 setScrollToPersonRequest({ personId: id, nonce: Date.now() });
               } else {
-                focusPerson(id);
+                focusPerson(id, true);
               }
             }}
             onDownloadPersonTree={(id) => {
