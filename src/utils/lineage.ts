@@ -168,8 +168,12 @@ export function getSearchRelationHint(data: FamilyTreeData, personId: string): s
     }
   }
 
-  // 2. Married-in / external person without known parents: show spouse
-  const unions = getUnionsForPerson(data, personId);
+  // 2. Married-in / external person without known parents: prefer current spouse over previous spouse
+  const unions = [...getUnionsForPerson(data, personId)].sort((a, b) => {
+    const aPrev = a.status === 'previous' ? 1 : 0;
+    const bPrev = b.status === 'previous' ? 1 : 0;
+    return aPrev - bPrev || b.order - a.order;
+  });
   for (const u of unions) {
     const spId = getSpouseId(u, personId);
     const sp = spId ? data.people[spId] : null;
@@ -969,7 +973,7 @@ export function computeTreeLayout(
       rows.push(cur);
       blockW = Math.max(blockW, curW);
     }
-    const smallGap = COMPACT_CARDS ? 14 : 22;
+    const smallGap = COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS ? 14 : 22;
     const rowHeights = rows.map((r) => Math.max(...r.map((k) => measureHeight(k))) + smallGap + (r.some(showsMoreButton) ? 10 : 0));
     let width = 0;
     inline.forEach((k, i) => {
