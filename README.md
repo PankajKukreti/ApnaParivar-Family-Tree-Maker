@@ -1,62 +1,77 @@
 # ApnaParivar: Family Tree Maker
 
-A calm, free, full-screen interactive family tree maker designed so kids, parents, elders, and families can explore, build, save, and print their family history in seconds.
+> ## **LIVE WORKING LINK (Click Here)**
+> # **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
-**Made by:** **Pankaj Kukreti** · `https://github.com/PankajKukreti/`
-
-**GitHub Repo Description:**
-`Free interactive family tree maker with a desktop dot-grid canvas, mobile vertical Family Thread view, 3-step Starter Tree Wizard, Google Sheets multi-tab backup, Excel/CSV import, Relationship Finder, and printable PDF/PNG export with QR code.`
-
-**Live GitHub Pages URL:**
-- `https://pankajkukreti.github.io/apnaparivar/`
+**Current Version:** `v10.1 · 22 Dec 2026`  
+**Made by:** Pankaj Kukreti ([GitHub Profile](https://github.com/PankajKukreti/))  
+**Cost:** **100% Free** (no ads, no paid APIs, no tracking)
 
 ---
 
-## Key Features
+### GitHub Repo Description *(paste into GitHub → About → Description)*
+> **Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, and download watermarked A4 PDFs.**
 
-- **Desktop Interactive Canvas (`>= 768px`):** Full-screen FigJam-style dot-grid board (`#F7F7F5` in view mode, warmer darker-ivory tint in Edit Mode) with cursor-centered zoom lock, pastel branch cards, grouped couple capsules, rounded downward arrow connectors, and floating pills.
-- **Purpose-Built Mobile Family Thread (`< 768px`):** Clean vertical scrolling thread with Instagram-style horizontal generation chips, indented connector lines, spouse quote-cards, bottom-sheet person profiles, and thumb-friendly Edit Mode pills.
-- **3-Screen Animated Quick Start Guide:** First-time visitors see three calm photo-illustrated screens one step at a time. Pressing **Skip / Explore** smoothly glides the card into the top-right **Settings** button so users always know where to reopen it.
-- **Desktop 3-Step Starter Tree Wizard:** Clicking **Add Family** opens a guided 3-step wizard to start cleanly with 2–3 starter generations instead of deleting 24 example people. Once created, you can add **unlimited generations and branches** anytime with `+`.
-- **Example Dummy Family Included:** Ships with 24 fictional example family members and 24 unique locally bundled generated portraits—zero real personal data inside the public repository.
-- **Google Sign-In & Private Google Sheets Backup:** Sign in with your own Google account to save/load trees in your own private **`ApnaParivar Family Trees`** Google Sheet (multi-tab support—one tab per family branch). Access tokens stay strictly in memory (never written to `localStorage`).
-- **Excel / CSV Import & Download Options:** Upload a family `.csv` spreadsheet at once, export a printable multi-page **PDF** (with circular portraits and tiny scannable QR code), save a **PNG** image for WhatsApp, or save an editable backup copy in **Settings**.
-- **Search-to-Add, Relationship Finder & Dates:** Search any name, press `Enter` to add a missing relative directly with duplicate warnings, check plain-English relationships between any two people, and browse upcoming birthdays/anniversaries.
-- **Universal Share Button:** One-tap Share using the device share sheet (or safe clipboard copy).
+### GitHub Repo Website *(paste into GitHub → About → Website)*
+> **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
 ---
 
-## Zero-Bill & Privacy Confirmation (Before Pushing to GitHub)
+## What ApnaParivar Does (Simple Summary)
 
-- **No Paid APIs or Secret Keys:** This project contains **zero** Gemini/LLM API calls, **zero** paid backend APIs, and **zero** private server secrets or credentials.
-- **Only Dummy Data in GitHub:** `src/data/sampleFamily.ts` and `src/assets/images/` contain purely fictional demo data and generated portraits. Real family details belong only in your own browser or your own private Google Sheet.
-- **About `firebase-applet-config.json`:** Do **not** upload this file to GitHub (it is now listed in `.gitignore` so GitHub Secret Scanning stays clean). The app loads Firebase config from `VITE_FIREBASE_*` environment variables (optional **GitHub Repository Secrets** for Google Sheets sign-in) and still works 100% locally without it.
-  - **Recommended extra step:** Restrict that public browser key to your domain (`https://pankajkukreti.github.io/*`) in **Google Cloud Console → APIs & Services → Credentials**, and add your domain under **Firebase Console → Authentication → Settings → Authorized domains**.
-- **Environment File Safety:** `.env.example` holds placeholder names only (`MY_GEMINI_API_KEY`, `MY_APP_URL`) with no real secrets. Never commit a `.env` file containing real keys.
+- **Easy on Laptop & Phone:** Full-screen interactive tree on laptop (`>= 768px`) and a clean vertical scrolling family list on phone (`< 768px`). Same features on both.
+- **Always Readable Text (`100%` Baseline Zoom):** Big or small trees open automatically at a comfortable, easy-to-read text size showing 3–4+ boxes clearly — shown as **`100%`** on your screen. Click **`100%`** anytime to zoom out to the whole tree.
+- **Smart Search (No Surprises):** Searching highlights the person and zooms straight to them without opening their profile drawer. Profiles open only when you click the card. Duplicate names show short hints like **`s/o`** / **`d/o`** / **`h/o`** / **`w/o`**.
+- **Two Card Views:** Switch anytime between **With photos** and **Names only** (great for large 60+ person families).
+- **Private Google Sheets Backup:** Sign in with your own Google account to save separate family trees as tabs inside your own private Google Sheet. Login tokens stay in memory only.
+- **Password-Locked View-Only Share Links:** Create a private `?family=` link locked with your password before saving online. Viewers can search, view, and send comments, and need a separate download password if enabled.
+- **Protected A4 PDF Download:** Preview shows low-resolution protected pages (no right-click or save-image bypass). Clicking **Download PDF** creates a sharp A4 landscape PDF with watermark, QR code, and optional password lock.
+- **Excel / CSV Import:** Upload an entire family at once with duplicate-name protection (`No.` column supported and separate `"Not Known"` placeholders).
+- **English & Hindi:** Switch language anytime inside the **`☰` Menu**.
+- **Safe Offline App (PWA):** Works offline and shows a clean **Check for update** option next to the version number in the **`☰` Menu**.
 
 ---
 
-## Click-by-Click Local Setup & GitHub Publishing Steps
+## Privacy & Safety
 
-1. **Run Locally (Optional)**
-   - Install Node.js (LTS).
-   - Open this project folder in your terminal and run:
-     ```bash
-     npm install
-     npm run dev
-     ```
-2. **Build Production Files**
-   - Run:
-     ```bash
-     npm run build
-     ```
-   - This creates a fresh `dist/` folder ready for GitHub Pages, Netlify, or Vercel.
-3. **Publish Free on GitHub Pages Only (No Vercel / Netlify / Organization Needed)**
-   - Create a normal personal repository (e.g., `apnaparivar`) at `https://github.com/PankajKukreti/`.
-   - Upload all project files (`src/`, `public/`, `.github/workflows/deploy.yml`, `index.html`, `package.json`, `vite.config.ts`, `tsconfig.json`, `metadata.json`, `README.md`, `RULES.md`, `DESIGN.md`, `PROJECT_HANDOFF.md`)—skip `node_modules/`, `.aistudio/`, `.env`, and `firebase-applet-config.json`.
-   - In GitHub, open **Settings → Pages → Build and deployment → Source** and pick **GitHub Actions**.
-   - *(Optional for Google Sheets sign-in on your live link):* Add `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID` under **Settings → Secrets and variables → Actions**.
-   - Wait ~1 minute—your live link will be ready at **`https://pankajkukreti.github.io/apnaparivar/`**.
-4. **Verify After Publishing**
-   - Open your live link on both desktop and phone.
-   - Check the 3-screen Quick Start guide, test the desktop **Add Family** 3-step wizard, confirm **Undo** works, test **Share**, and verify **Google Sheets** sign-in on your authorized domain.
+- **No secret keys in code:** Zero Gemini/LLM calls, zero paid backends, zero private credentials.
+- **Demo data only in this repo:** The built-in 24-person example family uses fictional names and generated portraits. Real family data stays only on your device or inside your own private Google Sheet.
+- **Do NOT upload these to GitHub:**
+  - `firebase-applet-config.json`
+  - `public/assets/aistudio/`
+  - `node_modules/`
+  - `.env`
+
+---
+
+## How to Run Locally or Update GitHub
+
+### Run on your computer
+```bash
+npm install
+npm run dev
+```
+
+### Build production files
+```bash
+npm run build
+```
+
+### Publishing on GitHub Pages
+1. Open this repo: **[https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker](https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker)**
+2. Keep **Settings → Pages → Source** set to **GitHub Actions**.
+3. For Google Sign-In on the live site, add your `VITE_FIREBASE_*` keys under **Settings → Secrets and variables → Actions**, and add **`pankajkukreti.github.io`** under **Firebase Console → Authentication → Settings → Authorized domains**.
+4. After each push, wait ~1–2 minutes and open:
+   **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
+5. Confirm the bottom of the **`☰` Menu** shows **`v10.1 · 22 Dec 2026`**.
+
+---
+
+## Guide for Humans & AI Tools
+
+| File | What it is for |
+| --- | --- |
+| **`README.md`** | Quick overview, the one live link, and setup steps |
+| **`RULES.md`** | All product & coding rules to follow before changing code |
+| **`PROJECT_HANDOFF.md`** | File map and short update history |
+| **`DESIGN.md`** | Colors, spacing, fonts, and desktop/mobile layout rules |
