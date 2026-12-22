@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apnaparivar-cache-v1';
+const CACHE_NAME = 'apnaparivar-cache-v10';
 const APP_SHELL = ['./', './index.html', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -6,7 +6,7 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
   );
   // Deliberately do NOT call self.skipWaiting() automatically.
-  // Users apply updates safely from the non-intrusive banner when ready.
+  // Users apply updates safely from the update banner when ready.
 });
 
 self.addEventListener('activate', (event) => {
@@ -34,19 +34,21 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Never intercept OAuth / Firebase auth handler paths
+  if (url.pathname.startsWith('/__/auth/')) return;
 
-  // Network-first for HTML navigations so updates are discovered cleanly.
-  if (request.mode === 'navigate') {
+  // Always check network first for HTML and version.json so updates are spotted reliably.
+  if (request.mode === 'navigate' || url.pathname.endsWith('/version.json')) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.ok && request.mode === 'navigate') {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(request.mode === 'navigate' ? './index.html' : request))
     );
     return;
   }
