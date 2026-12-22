@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { Person } from '../types/family';
-import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, formatFullName } from '../utils/lineage';
+import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, HORIZONTAL_PHOTO_CARDS, formatFullName } from '../utils/lineage';
+import { getResolvedPhotoUrl } from '../assets/sampleImages';
 import { AvatarCircle } from './AvatarCircle';
 
 export type GhostSide = 'right' | 'left' | 'none';
@@ -27,6 +28,26 @@ interface MemberCardProps {
   onHoverChange?: (personId: string | null) => void;
 }
 
+function shortenCardRoleLabel(label: string, compact: boolean): string {
+  const match = label.match(/^((?:Great-)+)(Grandfather|Grandmother|Grandson|Granddaughter)$/i);
+  if (match) {
+    const count = (match[1].match(/Great-/gi) || []).length;
+    const base = match[2];
+    if (count === 1) {
+      if (!compact) return label;
+      const shortBase = base.replace(/^Grand/i, 'G-');
+      return base.toLowerCase() === 'grandfather' || base.toLowerCase() === 'grandmother'
+        ? `Gt. ${base}`
+        : `Gt. ${shortBase}`;
+    }
+    const shortBase = base.replace(/^Grand/i, 'G-');
+    return `${count}× Gt. ${shortBase}`;
+  }
+  if (compact && label === 'Great-Gd. Daughter') return 'Gt. G-Daughter';
+  if (compact && label === 'Great-Gd. Son') return 'Gt. G-Son';
+  return label;
+}
+
 export function MemberCard({
   person,
   x,
@@ -51,6 +72,8 @@ export function MemberCard({
   const fullName = formatFullName(person);
   const dimmed = hasSelection && !isHighlighted;
   const shouldFadePrev = isPreviousSpouse && !isSelected && !isHighlighted && !dimmed;
+  const isTight = COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS;
+  const hasRealPhoto = Boolean(getResolvedPhotoUrl(person));
 
   const handleSideQuickAdd = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -95,7 +118,13 @@ export function MemberCard({
               : theme.cardBorder,
           borderStyle: isPreviousSpouse && !isSelected && !isHighlighted ? 'dashed' : 'solid',
         }}
-        className={`w-full h-full ${COMPACT_CARDS ? 'rounded-xl px-1.5 py-1' : 'rounded-[20px] px-2.5 py-2.5'} flex flex-col items-center justify-center text-center overflow-hidden border-[1.5px] smooth-500 ${
+        className={`w-full h-full ${
+          HORIZONTAL_PHOTO_CARDS
+            ? `rounded-xl px-2 py-1.5 flex items-center ${hasRealPhoto ? 'gap-2 text-left' : 'flex-col justify-center text-center'}`
+            : COMPACT_CARDS
+              ? 'rounded-xl px-1.5 py-1 flex flex-col items-center justify-center text-center'
+              : 'rounded-[20px] px-2.5 py-2.5 flex flex-col items-center justify-center text-center'
+        } overflow-hidden border-[1.5px] smooth-500 ${
           isHandTool ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         } ${
           isSelected
@@ -105,46 +134,106 @@ export function MemberCard({
               : 'shadow-[0_2px_8px_-2px_rgba(28,25,23,0.06)] hover:shadow-[0_10px_22px_-6px_rgba(28,25,23,0.12)] hover:-translate-y-0.5'
         }`}
       >
-        {!COMPACT_CARDS && (
-          <div className="mb-1.5">
-            <AvatarCircle person={person} size="md" />
-          </div>
-        )}
+        {HORIZONTAL_PHOTO_CARDS ? (
+          hasRealPhoto ? (
+            <>
+              <AvatarCircle person={person} size="sm" />
+              <div className="min-w-0 flex-1 flex flex-col items-start justify-center">
+                <span className="text-[10.5px] leading-tight font-bold text-[#1C1917] line-clamp-2 break-words">
+                  {person.isLate && (
+                    <span
+                      className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
+                      title="Late"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {fullName}
+                </span>
+                {roleLabel && (
+                  <span
+                    title={roleLabel}
+                    className={`mt-0.5 px-1.5 text-[8.5px] py-0.5 rounded-full font-medium tracking-tight leading-tight max-w-full truncate border ${
+                      isSelected
+                        ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
+                        : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'
+                    }`}
+                  >
+                    {shortenCardRoleLabel(roleLabel, true)}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="text-[11px] leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5">
+                {person.isLate && (
+                  <span
+                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
+                    title="Late"
+                    aria-hidden="true"
+                  />
+                )}
+                {fullName}
+              </span>
+              {roleLabel && (
+                <span
+                  title={roleLabel}
+                  className={`mt-0.5 px-1.5 text-[8.5px] py-0.5 rounded-full font-medium tracking-tight leading-tight max-w-full truncate border ${
+                    isSelected
+                      ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
+                      : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'
+                  }`}
+                >
+                  {shortenCardRoleLabel(roleLabel, true)}
+                </span>
+              )}
+            </>
+          )
+        ) : (
+          <>
+            {!COMPACT_CARDS && (
+              <div className="mb-1.5">
+                <AvatarCircle person={person} size="md" />
+              </div>
+            )}
 
-        <span className={`${COMPACT_CARDS ? 'text-[10.5px]' : 'text-[12px]'} leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5`}>
-          {person.isLate && (
-            <span
-              className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
-              title="Late"
-              aria-hidden="true"
-            />
-          )}
-          {fullName}
-        </span>
+            <span className={`${COMPACT_CARDS ? 'text-[10.5px]' : 'text-[12px]'} leading-tight font-bold text-[#1C1917] line-clamp-2 break-words px-0.5`}>
+              {person.isLate && (
+                <span
+                  className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] mr-1 align-middle -mt-0.5"
+                  title="Late"
+                  aria-hidden="true"
+                />
+              )}
+              {fullName}
+            </span>
 
-        {person.nickname && !COMPACT_CARDS && (
-          <span className="text-[10px] text-[#5C5852] truncate max-w-full mt-0.5">
-            &ldquo;{person.nickname}&rdquo;
-          </span>
-        )}
+            {person.nickname && !COMPACT_CARDS && (
+              <span className="text-[10px] text-[#5C5852] truncate max-w-full mt-0.5">
+                &ldquo;{person.nickname}&rdquo;
+              </span>
+            )}
 
-        {/* Calm muted light-grey capsule (only Selected keeps a gentle sage highlight) */}
-        {roleLabel && (
-          <span
-            className={`${COMPACT_CARDS ? 'mt-0.5 px-1.5 text-[8.5px]' : 'mt-1.5 px-2.5 text-[9.5px]'} py-0.5 rounded-full font-medium tracking-tight leading-tight max-w-full truncate border ${
-              isSelected
-                ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
-                : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'
-            }`}
-          >
-            {roleLabel}
-          </span>
-        )}
+            {/* Calm muted light-grey capsule (only Selected keeps a gentle sage highlight) */}
+            {roleLabel && (
+              <span
+                title={roleLabel}
+                className={`${COMPACT_CARDS ? 'mt-0.5 px-1.5 text-[8.5px]' : 'mt-1.5 px-2.5 text-[9.5px]'} py-0.5 rounded-full font-medium tracking-tight leading-tight max-w-full truncate border ${
+                  isSelected
+                    ? 'bg-[#E5F1E9] border-[#14532D]/25 text-[#14532D]'
+                    : 'bg-[#F1F1ED] border-[#E2E1DC] text-[#57544F]'
+                }`}
+              >
+                {shortenCardRoleLabel(roleLabel, COMPACT_CARDS)}
+              </span>
+            )}
 
-        {person.birthDate && (
-          <span className="text-[9.5px] text-[#66635E] truncate max-w-full mt-0.5 tabular-nums">
-            {person.birthDate}
-          </span>
+            {person.birthDate && (
+              <span className="text-[9.5px] text-[#66635E] truncate max-w-full mt-0.5 tabular-nums">
+                {person.birthDate}
+              </span>
+            )}
+          </>
         )}
       </button>
 
@@ -161,10 +250,10 @@ export function MemberCard({
               title="Add parents"
               aria-label={`Add parents for ${fullName}`}
               className={`quick-add-ghost absolute left-1/2 -translate-x-1/2 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30 ${
-                COMPACT_CARDS ? '-top-3 w-6 h-6' : '-top-3.5 w-7 h-7'
+                isTight ? '-top-3 w-6 h-6' : '-top-3.5 w-7 h-7'
               }`}
             >
-              <Plus className={COMPACT_CARDS ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+              <Plus className={isTight ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
             </button>
           )}
 
@@ -177,10 +266,10 @@ export function MemberCard({
             title="Add child"
             aria-label={`Add child for ${fullName}`}
             className={`quick-add-ghost absolute left-1/2 -translate-x-1/2 rounded-full bg-white/95 border border-dashed border-[#A8A69F] hover:border-[#14532D] hover:bg-[#F2F8F4] text-[#57544F] hover:text-[#14532D] shadow-xs flex items-center justify-center cursor-pointer z-30 ${
-              COMPACT_CARDS ? '-bottom-3 w-6 h-6' : '-bottom-3.5 w-7 h-7'
+              isTight ? '-bottom-3 w-6 h-6' : '-bottom-3.5 w-7 h-7'
             }`}
           >
-            <Plus className={COMPACT_CARDS ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
+            <Plus className={isTight ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
           </button>
 
           {ghostSide !== 'none' && (
@@ -190,11 +279,11 @@ export function MemberCard({
               title={canAddSpouse ? 'Add spouse' : 'Add sibling'}
               aria-label={canAddSpouse ? `Add spouse for ${fullName}` : `Add sibling for ${fullName}`}
               style={{
-                left: ghostSide === 'right' ? `${CARD_WIDTH + (COMPACT_CARDS ? 8 : 18)}px` : undefined,
-                right: ghostSide === 'left' ? `${CARD_WIDTH + (COMPACT_CARDS ? 8 : 18)}px` : undefined,
-                top: COMPACT_CARDS ? '6px' : '14px',
-                width: COMPACT_CARDS ? '84px' : '108px',
-                height: `${CARD_HEIGHT - (COMPACT_CARDS ? 12 : 28)}px`,
+                left: ghostSide === 'right' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
+                right: ghostSide === 'left' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
+                top: isTight ? '6px' : '14px',
+                width: isTight ? '84px' : '108px',
+                height: `${CARD_HEIGHT - (isTight ? 12 : 28)}px`,
               }}
               className="quick-add-ghost absolute rounded-[18px] bg-white/80 backdrop-blur-[2px] border-[1.5px] border-dashed border-[#CFCFC8] hover:border-[#14532D]/60 hover:bg-[#F4F9F5]/95 text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer z-25"
             >

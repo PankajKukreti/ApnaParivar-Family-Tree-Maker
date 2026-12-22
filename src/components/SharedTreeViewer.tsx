@@ -20,6 +20,7 @@ import {
   computeTreeLayout,
   formatFullName,
   getParentIds,
+  getSearchRelationHint,
   getSpouseSummary,
   normalizeSearchName,
   setCompactCards,
@@ -75,11 +76,12 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showProfileCard, setShowProfileCard] = useState(false);
   const [tapSheetPersonId, setTapSheetPersonId] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ personId: string | null; nonce: number; withDrawer?: boolean } | null>(null);
   const [scrollToPersonRequest, setScrollToPersonRequest] = useState<{ personId: string; nonce: number } | null>(null);
   const [showLineRequest, setShowLineRequest] = useState<{ personId: string; mode: 'me' | 'line'; nonce: number } | null>(null);
 
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pinnedMeId, setPinnedMeId] = useState<string | null>(() => loadPinnedPersonId(`share_${shareId}`));
@@ -268,29 +270,24 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
     ? Object.keys(data.people).length >= BIG_FAMILY_SIZE || Math.max(0, ...Object.values(generations)) > 4
     : false;
 
-  useEffect(() => {
-    setCompactCards(isBig);
-  }, [isBig]);
-
   const branchThemes = useMemo(() => (data ? computeBranchThemes(data, generations) : {}), [data, generations]);
   const selection = useMemo(
     () => (data ? computeSelectionContext(data, selectedId, generations) : null),
     [data, selectedId, generations]
   );
-  const layout = useMemo(
-    () =>
-      data && selection
-        ? computeTreeLayout(data, generations, new Set(), false, selection, branchThemes)
-        : null,
-    [data, generations, selection, branchThemes, isBig]
-  );
+  const layout = useMemo(() => {
+    setCompactCards(isBig, isBig);
+    return data && selection
+      ? computeTreeLayout(data, generations, new Set(), false, selection, branchThemes)
+      : null;
+  }, [data, generations, selection, branchThemes, isBig]);
 
   const validPinnedMeId = pinnedMeId && data?.people[pinnedMeId] ? pinnedMeId : null;
 
   const focus = useCallback(
     (id: string | null, openCard = true) => {
       setSelectedId(id);
-      setFocusRequest({ personId: id, nonce: Date.now() });
+      setFocusRequest({ personId: id, nonce: Date.now(), withDrawer: Boolean(id) && openCard });
       setTapSheetPersonId(null);
       setShowProfileCard(Boolean(id) && openCard);
     },
@@ -323,24 +320,42 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
     jumpToPerson(validPinnedMeId);
   };
 
-  const runSearch = () => {
-    if (!data || !query.trim()) return;
-    const q = normalizeSearchName(query);
-    const hit = Object.values(data.people).find((p) => normalizeSearchName(p.name).includes(q));
-    if (!hit) {
-      showToast(`No one named “${query.trim()}” found.`);
-      return;
-    }
+  const selectSearchPerson = (personId: string) => {
+    setSearchOpen(false);
+    setQuery('');
     if (isMobile) {
       // Mobile search ONLY scrolls to & highlights the name — never pops up the comment box!
-      setSelectedId(hit.id);
+      setSelectedId(personId);
       setShowProfileCard(false);
       setTapSheetPersonId(null);
       setShowComment(false);
-      setScrollToPersonRequest({ personId: hit.id, nonce: Date.now() });
+      setScrollToPersonRequest({ personId, nonce: Date.now() });
     } else {
-      focus(hit.id, true);
+      // Desktop search ALSO only highlights & zooms cleanly centered — profile opens ONLY when clicked!
+      focus(personId, false);
     }
+  };
+
+  const searchHits = data && query.trim()
+    ? Object.values(data.people)
+        .filter((p) => {
+          const q = normalizeSearchName(query) || query.trim().toLowerCase();
+          return (
+            normalizeSearchName(p.name).includes(q) ||
+            (p.nickname || '').toLowerCase().includes(q) ||
+            (p.hometown || '').toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 10)
+    : [];
+
+  const runSearch = () => {
+    if (!data || !query.trim()) return;
+    if (searchHits.length === 0) {
+      showToast(`No one named “${query.trim()}” found.`);
+      return;
+    }
+    selectSearchPerson(searchHits[0].id);
   };
 
   const handleLockViewer = () => {
@@ -628,31 +643,88 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
           </span>
         </div>
 
-        <form
-          className="floating-pill rounded-full h-11 px-3 flex items-center gap-2 flex-1 min-w-0 max-w-md"
-          onSubmit={(e) => {
-            e.preventDefault();
-            runSearch();
-          }}
-        >
-          <Search className="w-4 h-4 text-[#78746E] shrink-0" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search a name…"
-            aria-label="Search a name"
-            className="w-full bg-transparent text-sm focus:outline-none select-text"
-          />
-          {query.trim() && (
-            <button
-              type="submit"
-              className="px-2.5 h-7 rounded-full bg-[#14532D] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
-            >
-              Find
-            </button>
+        <div className="relative flex-1 min-w-0 max-w-md">
+          <form
+            className="floating-pill rounded-full h-11 px-3 flex items-center gap-2 w-full"
+            onSubmit={(e) => {
+              e.preventDefault();
+              runSearch();
+            }}
+          >
+            <Search className="w-4 h-4 text-[#78746E] shrink-0" />
+            <input
+              type="search"
+              enterKeyHint="done"
+              value={query}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              placeholder="Search a name…"
+              aria-label="Search a name"
+              className="w-full bg-transparent text-sm focus:outline-none select-text"
+            />
+            {query.trim() && (
+              <button
+                type="submit"
+                className="px-2.5 h-7 rounded-full bg-[#14532D] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                Find
+              </button>
+            )}
+          </form>
+          {searchOpen && query.trim().length > 0 && (
+            <div className="floating-pill absolute left-0 right-0 top-[50px] rounded-2xl overflow-hidden shadow-xl z-50">
+              {searchHits.length === 0 ? (
+                <p className="p-3 text-xs text-[#66635E] text-center">
+                  No one named <strong className="text-[#1C1917]">“{query.trim()}”</strong> found.
+                </p>
+              ) : (
+                <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-64 overflow-y-auto p-1.5">
+                  {searchHits.map((p) => {
+                    const cleanKey = normalizeSearchName(p.name);
+                    const hasSameName =
+                      Boolean(cleanKey) &&
+                      searchHits.filter((other) => normalizeSearchName(other.name) === cleanKey).length > 1;
+                    const relHint = getSearchRelationHint(data, p.id);
+                    const subParts = [relHint, p.nickname ? `“${p.nickname}”` : '', p.hometown || ''].filter(Boolean);
+                    return (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => selectSearchPerson(p.id)}
+                          className="w-full min-h-[44px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] cursor-pointer"
+                        >
+                          <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
+                            {p.isLate && (
+                              <span
+                                className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="truncate">{formatFullName(p)}</span>
+                          </span>
+                          {subParts.length > 0 && (
+                            <span
+                              className={`block text-[11px] truncate ${
+                                hasSameName && relHint ? 'text-[#14532D] font-medium' : 'text-[#78746E]'
+                              }`}
+                            >
+                              {subParts.join(' · ')}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           )}
-        </form>
+        </div>
 
         <div className="flex items-center gap-1.5 ml-auto shrink-0">
           {validPinnedMeId && (

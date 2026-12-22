@@ -7,6 +7,7 @@ import {
   CARD_HEIGHT,
   CARD_WIDTH,
   COMPACT_CARDS,
+  HORIZONTAL_PHOTO_CARDS,
   SelectionContext,
   TreeLayout,
   buildRoundedArrowPath,
@@ -38,7 +39,7 @@ interface TreeCanvasProps {
   onOpenGuide: () => void;
   onOffCenterChange?: (isOffCenter: boolean) => void;
   recenterNonce?: number;
-  focusRequestId: { personId: string | null; nonce: number } | null;
+  focusRequestId: { personId: string | null; nonce: number; withDrawer?: boolean } | null;
   /** Help menu: Quick Start Guide (the FAQ opens via onOpenGuide) */
   onOpenQuickStart?: () => void;
   onRenameSubtitle?: (text: string) => void;
@@ -57,7 +58,34 @@ interface TreeCanvasProps {
 }
 
 const MIN_ZOOM = 0.05;
-const MAX_ZOOM = 3.0;
+const BASE_MAX_ZOOM = 3.2;
+
+/**
+ * Compute comfortable text-readable zoom for the current viewport and card style.
+ * Guarantees crisp name readability (~16px on screen) while keeping at least 3-4+ boxes visible.
+ */
+function getReadableZoom(vw: number, vh: number, compact: boolean): number {
+  const safeW = Math.max(vw, 360);
+  const safeH = Math.max(vh, 360);
+  const horizPhoto = !compact && HORIZONTAL_PHOTO_CARDS;
+  const tight = compact || horizPhoto;
+  const baseNamePx = tight ? 10.5 : 12;
+  const cardW = compact ? 112 : horizPhoto ? 152 : 148;
+  const cardH = compact ? 56 : horizPhoto ? 64 : 152;
+  const targetTextPx = compact ? 16.5 : horizPhoto ? 16 : 15.5;
+  const textTargetZoom = targetTextPx / baseNamePx; // ~1.57 compact, ~1.52 horiz photo, ~1.29 tall photo
+
+  const gapFactor = tight ? 1.24 : 1.32;
+  const minBoxesAcross = safeW < 900 ? 3.2 : 4.2;
+  const fitBoxesX = (safeW - 80) / (minBoxesAcross * cardW * gapFactor);
+
+  const usableH = Math.max(safeH - 188, 260);
+  const minRowsTall = tight ? 3.2 : 2.3;
+  const rowPitch = tight ? cardH * 1.95 : cardH * 1.45;
+  const fitBoxesY = usableH / (minRowsTall * rowPitch);
+
+  return Math.max(tight ? 0.95 : 0.85, Math.min(textTargetZoom, fitBoxesX, fitBoxesY));
+}
 
 export function TreeCanvas({
   data,
@@ -89,7 +117,8 @@ export function TreeCanvas({
   isRelayouting,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(0.88);
+  const [zoom, setZoom] = useState(1.2);
+  const [baselineZoom, setBaselineZoom] = useState(1.2);
   const [pan, setPan] = useState({ x: 40, y: 20 });
   const [isDragging, setIsDragging] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -98,9 +127,12 @@ export function TreeCanvas({
   const [prefixDraft, setPrefixDraft] = useState(() => extractTreePrefix(data.treeTitle));
 
   const zoomRef = useRef(zoom);
+  const baselineZoomRef = useRef(baselineZoom);
   const panRef = useRef(pan);
   zoomRef.current = zoom;
+  baselineZoomRef.current = baselineZoom;
   panRef.current = pan;
+  const maxZoom = Math.max(BASE_MAX_ZOOM, baselineZoom * 2.4);
 
   const homeViewRef = useRef<{ x: number; y: number; zoom: number } | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -109,6 +141,8 @@ export function TreeCanvas({
   const [helpOpen, setHelpOpen] = useState(false);
   const wheelTimerRef = useRef<number | null>(null);
   const hasAutoFittedRef = useRef(false);
+  const lastCompactRef = useRef<boolean>(Boolean(namesOnly ?? COMPACT_CARDS));
+  const lastFocusNonceRef = useRef<number | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number; cx: number; cy: number } | null>(null);
   const selectedIdRef = useRef<string | null>(selection.selectedId);
   selectedIdRef.current = selection.selectedId;
@@ -128,7 +162,7 @@ export function TreeCanvas({
       const minX = Math.min(vw - contentW - 48, 180 - contentW);
       const maxX = Math.max(48, vw - 180);
       const minY = Math.min(vh - contentH - 48, 150 - contentH);
-      const maxY = Math.max(48, vh - 150);
+      const maxY = Math.max(96, vh - 150);
       return {
         x: Math.max(minX, Math.min(maxX, nextX)),
         y: Math.max(minY, Math.min(maxY, nextY)),
@@ -147,7 +181,8 @@ export function TreeCanvas({
       const vy = clientY - rect.top;
       const curZoom = zoomRef.current;
       const curPan = panRef.current;
-      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoomRaw));
+      const zCap = Math.max(BASE_MAX_ZOOM, baselineZoomRef.current * 2.4);
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(zCap, nextZoomRaw));
       const ratio = nextZoom / curZoom;
       const nextX = vx - (vx - curPan.x) * ratio;
       const nextY = vy - (vy - curPan.y) * ratio;
@@ -164,18 +199,24 @@ export function TreeCanvas({
     const vh = vp.clientHeight;
     if (vw === 0 || vh === 0) return;
 
-    const usableH = Math.max(vh - 168, 220);
+    const compact = Boolean(namesOnly ?? COMPACT_CARDS);
+    const readable = getReadableZoom(vw, vh, compact);
+    setBaselineZoom(readable);
+    baselineZoomRef.current = readable;
+
+    const usableH = Math.max(vh - 180, 220);
     const scaleX = (vw - 96) / Math.max(layout.width, 1);
     const scaleY = usableH / Math.max(layout.height, 1);
-    const nextZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(scaleX, scaleY)));
+    const nextZoom = Math.max(MIN_ZOOM, Math.min(readable, Math.min(scaleX, scaleY)));
     const nextX = Math.max(16, (vw - layout.width * nextZoom) / 2);
-    const nextY = 64;
+    const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
+    const nextY = Math.max(84 - titleTopY * nextZoom, Math.min(92, (vh - layout.height * nextZoom) / 2));
     const clamped = clampPan(nextX, nextY, nextZoom);
-    homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: nextZoom };
+    homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: readable };
     setZoom(nextZoom);
     setPan(clamped);
-    onOffCenterChange?.(false);
-  }, [layout.width, layout.height, clampPan, onOffCenterChange]);
+    onOffCenterChange?.(Math.abs(nextZoom - readable) > 0.05);
+  }, [layout.width, layout.height, layout.rootTopY, data.treeSubtitle, isEditMode, namesOnly, clampPan, onOffCenterChange]);
 
   const fitTree = useCallback(() => {
     const vp = viewportRef.current;
@@ -184,30 +225,44 @@ export function TreeCanvas({
     const vh = vp.clientHeight;
     if (vw === 0 || vh === 0) return;
 
-    const usableH = Math.max(vh - 168, 220);
+    const compact = Boolean(namesOnly ?? COMPACT_CARDS);
+    const readable = getReadableZoom(vw, vh, compact);
+    setBaselineZoom(readable);
+    baselineZoomRef.current = readable;
+
+    const usableH = Math.max(vh - 188, 220);
     const scaleX = (vw - 96) / Math.max(layout.width, 1);
     const scaleY = usableH / Math.max(layout.height, 1);
-    const fullFitZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(scaleX, scaleY)));
-    const readableMin = namesOnly ? 0.55 : 0.65;
+    const fullFitZoom = Math.min(scaleX, scaleY);
 
-    // On large trees, never open as unreadable 10% dots — open centered on "Me" or top root at readable zoom
-    if (fullFitZoom < readableMin && Object.keys(layout.positions).length > 18) {
-      const targetPos = (pinnedMeId && layout.positions[pinnedMeId]) || null;
-      const z = readableMin;
-      const focusX = targetPos ? targetPos.x + CARD_WIDTH / 2 : layout.rootCenterX;
-      const focusY = targetPos ? targetPos.y + CARD_HEIGHT / 2 : layout.rootTopY + CARD_HEIGHT * 1.4;
-      const nextX = vw / 2 - focusX * z;
-      const nextY = targetPos ? vh / 2 - focusY * z : 76 - Math.max(0, layout.rootTopY - 40) * z;
-      const clamped = clampPan(nextX, nextY, z);
-      homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: z };
-      setZoom(z);
+    // If the whole tree fits comfortably at the readable baseline (100%), center the whole tree at that exact crisp size
+    if (fullFitZoom >= readable && Object.keys(layout.positions).length > 0) {
+      const nextX = (vw - layout.width * readable) / 2;
+      const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
+      const nextY = Math.max(88 - titleTopY * readable, (vh - layout.height * readable) / 2);
+      const clamped = clampPan(nextX, nextY, readable);
+      homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: readable };
+      setZoom(readable);
       setPan(clamped);
       onOffCenterChange?.(false);
       return;
     }
 
-    fitAllTree();
-  }, [layout.width, layout.height, layout.positions, layout.rootCenterX, layout.rootTopY, namesOnly, pinnedMeId, clampPan, onOffCenterChange, fitAllTree]);
+    // Larger tree: open at the crisp text-readable baseline (100%) showing 3-4+ boxes clearly
+    const targetPos = (pinnedMeId && layout.positions[pinnedMeId]) || null;
+    const z = readable;
+    const focusX = targetPos ? targetPos.x + CARD_WIDTH / 2 : layout.rootCenterX;
+    const focusY = targetPos ? targetPos.y + CARD_HEIGHT / 2 : layout.rootTopY;
+    const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
+    const nextX = vw / 2 - focusX * z;
+    // Keep the Family Tree title & optional subtitle cleanly below the top search pill
+    const nextY = targetPos ? vh / 2 - focusY * z : 88 - titleTopY * z;
+    const clamped = clampPan(nextX, nextY, z);
+    homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: z };
+    setZoom(z);
+    setPan(clamped);
+    onOffCenterChange?.(false);
+  }, [layout.width, layout.height, layout.positions, layout.rootCenterX, layout.rootTopY, data.treeSubtitle, isEditMode, namesOnly, pinnedMeId, clampPan, onOffCenterChange]);
 
   // Let parent know whenever user zooms or pans noticeably away from the centered home view
   useEffect(() => {
@@ -228,19 +283,24 @@ export function TreeCanvas({
   }, [recenterNonce, fitTree]);
 
   const centerOnPerson = useCallback(
-    (personId: string, targetZoom?: number) => {
+    (personId: string, withDrawer = false, targetZoom?: number) => {
       const vp = viewportRef.current;
       const pos = layout.positions[personId];
       if (!vp || !pos) return;
-      const z = targetZoom ?? Math.max(Math.min(1.12, MAX_ZOOM), zoomRef.current);
-      // Shift center left on wider screens so the right-hand details panel never hides the selected card
-      const drawerOffset = vp.clientWidth >= 900 ? 190 : 0;
+      const compact = Boolean(namesOnly ?? COMPACT_CARDS);
+      const readable = getReadableZoom(vp.clientWidth, vp.clientHeight, compact);
+      setBaselineZoom(readable);
+      baselineZoomRef.current = readable;
+      const zCap = Math.max(BASE_MAX_ZOOM, readable * 2.4);
+      const z = Math.min(zCap, targetZoom ?? Math.max(readable, zoomRef.current));
+      // Shift center left ONLY when the right-hand profile drawer is open (search keeps card dead-center!)
+      const drawerOffset = withDrawer && vp.clientWidth >= 900 ? 190 : 0;
       const nextX = (vp.clientWidth - drawerOffset) / 2 - (pos.x + CARD_WIDTH / 2) * z;
       const nextY = vp.clientHeight / 2 - (pos.y + CARD_HEIGHT / 2) * z;
       setZoom(z);
       setPan(clampPan(nextX, nextY, z));
     },
-    [layout.positions, clampPan]
+    [layout.positions, namesOnly, clampPan]
   );
 
   useEffect(() => {
@@ -253,6 +313,23 @@ export function TreeCanvas({
       return () => window.clearTimeout(settleTimer);
     }
   }, [fitTree, layout.positions]);
+
+  // Smoothly update baseline zoom & re-settle view when switching With photos <-> Names only
+  useEffect(() => {
+    const compact = Boolean(namesOnly ?? COMPACT_CARDS);
+    if (compact !== lastCompactRef.current) {
+      lastCompactRef.current = compact;
+      if (hasAutoFittedRef.current) {
+        requestAnimationFrame(() => {
+          if (selectedIdRef.current) {
+            centerOnPerson(selectedIdRef.current, false);
+          } else {
+            fitTree();
+          }
+        });
+      }
+    }
+  }, [namesOnly, fitTree, centerOnPerson]);
 
   // Smoothly recenter when resizing / rotating window (only when no person is selected)
   useEffect(() => {
@@ -270,10 +347,12 @@ export function TreeCanvas({
     };
   }, [fitTree]);
 
+  // Trigger focus/recenter strictly ONCE per nonce so later layout edits never hijack user pan/zoom
   useEffect(() => {
-    if (!focusRequestId) return;
+    if (!focusRequestId || focusRequestId.nonce === lastFocusNonceRef.current) return;
+    lastFocusNonceRef.current = focusRequestId.nonce;
     if (focusRequestId.personId) {
-      centerOnPerson(focusRequestId.personId);
+      centerOnPerson(focusRequestId.personId, Boolean(focusRequestId.withDrawer));
     } else {
       fitTree();
     }
@@ -540,7 +619,7 @@ export function TreeCanvas({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
-              className="mt-1 w-[400px] text-center text-[12px] text-[#57534E] bg-white/85 border border-dashed border-[#14532D]/40 rounded-lg px-2 py-1 focus:outline-none focus:border-[#14532D]"
+              className="mt-1 w-[280px] text-center text-[11px] text-[#57534E] bg-white/85 border border-dashed border-[#14532D]/40 rounded-lg px-2 py-1 focus:outline-none focus:border-[#14532D]"
             />
           ) : data.treeSubtitle ? (
             <p className="mt-0.5 text-center text-[12px] font-medium text-[#66635E]">{data.treeSubtitle}</p>
@@ -671,6 +750,8 @@ export function TreeCanvas({
 
           {/* Marriage bridges — also 2-pass so active green bridges sit above inactive ones */}
           {(() => {
+            const isTight = COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS;
+            const unionIdsWithChildren = new Set(layout.connectors.map((c) => c.unionId));
             const inactiveBridges: typeof layout.bridges = [];
             const activeBridges: typeof layout.bridges = [];
             for (const b of layout.bridges) {
@@ -681,12 +762,39 @@ export function TreeCanvas({
             }
             const renderBridge = (b: (typeof layout.bridges)[number], active: boolean) => {
               const isPrev = Boolean(b.isPrevious);
+              const circleR = isTight ? 6.5 : isPrev ? 8.5 : 10;
+              const hasKids = unionIdsWithChildren.has(b.unionId);
+              const showStem = hasKids && b.anchorBottomY > b.midY + circleR;
+              const stemColor = active ? '#14532D' : isPrev ? '#9CA3AF' : '#78716C';
               return (
                 <g
                   key={`bridge_${b.unionId}`}
                   style={{ opacity: hasSelection ? (active ? 1 : 0.24) : isPrev ? 0.65 : 0.9 }}
                   className="smooth-500"
                 >
+                  {showStem && active && (
+                    <line
+                      x1={b.midX}
+                      y1={b.midY + circleR}
+                      x2={b.midX}
+                      y2={b.anchorBottomY + 1}
+                      stroke="#F7F7F5"
+                      strokeWidth={5.2}
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {showStem && (
+                    <line
+                      x1={b.midX}
+                      y1={b.midY + circleR}
+                      x2={b.midX}
+                      y2={b.anchorBottomY + 1}
+                      stroke={stemColor}
+                      strokeWidth={active ? 2.5 : isPrev ? 1.2 : 1.55}
+                      strokeLinecap="round"
+                      className={active ? 'connector-active smooth-500' : 'smooth-500'}
+                    />
+                  )}
                   <line
                     x1={b.x1}
                     y1={b.y1}
@@ -699,7 +807,7 @@ export function TreeCanvas({
                   <circle
                     cx={b.midX}
                     cy={b.midY}
-                    r={COMPACT_CARDS ? 6.5 : isPrev ? 8.5 : 10}
+                    r={circleR}
                     fill="#FFFFFF"
                     stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#A8A29E'}
                     strokeWidth={active ? '1.6' : '1.2'}
@@ -707,9 +815,9 @@ export function TreeCanvas({
                   />
                   <text
                     x={b.midX}
-                    y={b.midY + (COMPACT_CARDS ? 3 : 3.5)}
+                    y={b.midY + (isTight ? 3 : 3.5)}
                     textAnchor="middle"
-                    fontSize={COMPACT_CARDS ? '9' : isPrev ? '10.5' : '12'}
+                    fontSize={isTight ? '9' : isPrev ? '10.5' : '12'}
                     fontWeight="600"
                     fill={active ? '#14532D' : isPrev ? '#78716C' : '#57534E'}
                   >
@@ -718,7 +826,7 @@ export function TreeCanvas({
                   {b.showOrderLabel && (
                     <text
                       x={b.midX}
-                      y={COMPACT_CARDS ? b.midY - CARD_HEIGHT * 0.42 - 4 : b.midY - (isPrev ? 13 : 15)}
+                      y={isTight ? b.midY - CARD_HEIGHT * 0.42 - 4 : b.midY - (isPrev ? 13 : 15)}
                       textAnchor="middle"
                       fontSize="9.5"
                       fontWeight="600"
@@ -867,7 +975,7 @@ export function TreeCanvas({
               const vp = viewportRef.current;
               const cx = vp ? vp.clientWidth / 2 : window.innerWidth / 2;
               const cy = vp ? vp.clientHeight / 2 : window.innerHeight / 2;
-              zoomAtPoint(zoom / 1.25, cx, cy);
+              zoomAtPoint(zoom / 1.2, cx, cy);
             }}
             aria-label="Zoom out"
             title="Zoom out"
@@ -877,11 +985,22 @@ export function TreeCanvas({
           </button>
           <button
             type="button"
-            onClick={fitAllTree}
-            title="Fit whole tree on screen"
+            onClick={() => {
+              const displayPct = Math.round((zoom / Math.max(baselineZoom, 0.01)) * 100);
+              if (Math.abs(displayPct - 100) <= 5) {
+                fitAllTree();
+              } else {
+                fitTree();
+              }
+            }}
+            title={
+              Math.abs(Math.round((zoom / Math.max(baselineZoom, 0.01)) * 100) - 100) <= 5
+                ? 'Fit whole tree on screen'
+                : 'Reset to comfortable reading size (100%)'
+            }
             className="px-2 h-9 rounded-full text-xs font-medium text-[#44403C] hover:bg-[#F4F0E8] tabular-nums cursor-pointer"
           >
-            {Math.round(zoom * 100)}%
+            {Math.round((zoom / Math.max(baselineZoom, 0.01)) * 100)}%
           </button>
           <button
             type="button"
@@ -889,7 +1008,7 @@ export function TreeCanvas({
               const vp = viewportRef.current;
               const cx = vp ? vp.clientWidth / 2 : window.innerWidth / 2;
               const cy = vp ? vp.clientHeight / 2 : window.innerHeight / 2;
-              zoomAtPoint(zoom * 1.25, cx, cy);
+              zoomAtPoint(Math.min(maxZoom, zoom * 1.2), cx, cy);
             }}
             aria-label="Zoom in"
             title="Zoom in"
