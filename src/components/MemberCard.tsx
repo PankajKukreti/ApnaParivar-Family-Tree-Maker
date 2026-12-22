@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { Person } from '../types/family';
 import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, HORIZONTAL_PHOTO_CARDS, formatFullName } from '../utils/lineage';
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
+import { isSafeImageUrl } from '../utils/storage';
 import { AvatarCircle } from './AvatarCircle';
 
 export type GhostSide = 'right' | 'left' | 'none';
@@ -73,7 +74,11 @@ export function MemberCard({
   const dimmed = hasSelection && !isHighlighted;
   const shouldFadePrev = isPreviousSpouse && !isSelected && !isHighlighted && !dimmed;
   const isTight = COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS;
-  const hasRealPhoto = Boolean(getResolvedPhotoUrl(person));
+  const resolvedPhoto = getResolvedPhotoUrl(person);
+  const hasRealPhoto = Boolean(
+    resolvedPhoto &&
+      (resolvedPhoto.startsWith('/') || resolvedPhoto.startsWith('data:') || isSafeImageUrl(resolvedPhoto))
+  );
 
   const handleSideQuickAdd = (e: React.MouseEvent) => {
     e.stopPropagation();

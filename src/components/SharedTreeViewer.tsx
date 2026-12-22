@@ -337,16 +337,30 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
   };
 
   const searchHits = data && query.trim()
-    ? Object.values(data.people)
-        .filter((p) => {
-          const q = normalizeSearchName(query) || query.trim().toLowerCase();
-          return (
-            normalizeSearchName(p.name).includes(q) ||
-            (p.nickname || '').toLowerCase().includes(q) ||
-            (p.hometown || '').toLowerCase().includes(q)
-          );
-        })
-        .slice(0, 10)
+    ? (() => {
+        const qRaw = query.trim().toLowerCase();
+        const q = normalizeSearchName(qRaw) || qRaw;
+        return Object.values(data.people)
+          .map((p) => {
+            const cleanName = normalizeSearchName(p.name);
+            const firstWord = cleanName.split(' ')[0] || '';
+            const nick = (p.nickname || '').toLowerCase();
+            const city = (p.hometown || '').toLowerCase();
+            const full = formatFullName(p).toLowerCase();
+            let score = 0;
+            if (firstWord.startsWith(q)) score = 100;
+            else if (cleanName.startsWith(q)) score = 85;
+            else if (cleanName.split(' ').some((w) => w.startsWith(q))) score = 70;
+            else if (nick.startsWith(q)) score = 60;
+            else if (qRaw === 'late' && p.isLate) score = 55;
+            else if (cleanName.includes(q) || nick.includes(q) || city.includes(q) || full.includes(qRaw)) score = 35;
+            return { p, score };
+          })
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name))
+          .slice(0, 10)
+          .map((x) => x.p);
+      })()
     : [];
 
   const runSearch = () => {
@@ -618,6 +632,8 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
           onOpenGuide={noop}
           hideHelp
           focusRequestId={focusRequest}
+          pinnedMeId={validPinnedMeId}
+          namesOnly={isBig}
           preparedFor={preparedFor}
         />
       )}
@@ -653,8 +669,16 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
           >
             <Search className="w-4 h-4 text-[#78746E] shrink-0" />
             <input
-              type="search"
-              enterKeyHint="done"
+              type="text"
+              role="searchbox"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              name="apnaparivar-share-filter"
+              data-lpignore="true"
               value={query}
               onFocus={() => setSearchOpen(true)}
               onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
@@ -666,6 +690,20 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
               aria-label="Search a name"
               className="w-full bg-transparent text-sm focus:outline-none select-text"
             />
+            {query && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setQuery('');
+                  setSearchOpen(false);
+                }}
+                aria-label="Clear search"
+                className="w-6 h-6 rounded-full flex items-center justify-center text-[#78746E] hover:bg-[#F4F0E8] shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
             {query.trim() && (
               <button
                 type="submit"

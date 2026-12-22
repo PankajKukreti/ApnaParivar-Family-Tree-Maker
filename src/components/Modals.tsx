@@ -1261,6 +1261,70 @@ interface PrintPreviewModalProps {
  * Download PDF preview: always A4 landscape with real rendered PDF pages.
  * Controls stack cleanly top-to-bottom on mobile.
  */
+function ProtectedPdfPageCanvas({
+  dataUrl,
+  width,
+  height,
+  pageNumber,
+  totalPages,
+}: {
+  dataUrl: string;
+  width: number;
+  height: number;
+  pageNumber: number;
+  totalPages: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      canvas.width = width;
+      canvas.height = height;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+    };
+    img.src = dataUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [dataUrl, width, height]);
+
+  return (
+    <div
+      className="relative w-full overflow-hidden rounded-lg bg-white shadow-sm border border-[#E5E3DD] select-none"
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none' }}
+    >
+      <canvas
+        ref={canvasRef}
+        aria-label={`Low-resolution preview of page ${pageNumber} of ${totalPages}`}
+        data-pin-nopin="true"
+        className="w-full h-auto block pointer-events-none"
+        style={{ filter: 'blur(0.55px)' }}
+      />
+      {/* Transparent interaction shield prevents right-click/long-press/Pinterest Save overlays */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 flex items-end justify-end p-2"
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
+      >
+        <span className="px-2 py-0.5 rounded-full bg-white/85 border border-[#E5E3DD] text-[10px] font-medium text-[#57534F] shadow-2xs pointer-events-none">
+          Low-res preview · Page {pageNumber}/{totalPages}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function PrintPreviewModal({
   data,
   generations,
@@ -1276,7 +1340,7 @@ export function PrintPreviewModal({
   );
   const [pdfPassword, setPdfPassword] = useState('');
   const [copiedPw, setCopiedPw] = useState(false);
-  const [pageImages, setPageImages] = useState<string[]>([]);
+  const [previewPages, setPreviewPages] = useState<Array<{ dataUrl: string; width: number; height: number }>>([]);
   const [busy, setBusy] = useState(true);
   const [savingPdf, setSavingPdf] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -1292,6 +1356,7 @@ export function PrintPreviewModal({
     setBusy(true);
     setMessage(null);
     setBuilt(null);
+    setPreviewPages([]);
     (async () => {
       try {
         const { doc, filename, pageCount } = await buildFamilyTreePdf(data, generations, selection, scope, 'a4');
@@ -1302,20 +1367,25 @@ export function PrintPreviewModal({
         const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
         pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
         const pdf = await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-        const imgs: string[] = [];
+        const pages: Array<{ dataUrl: string; width: number; height: number }> = [];
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
-          const viewport = page.getViewport({ scale: 1.5 });
+          // Intentionally low-resolution preview only — full crisp PDF is served ONLY on Download PDF!
+          const viewport = page.getViewport({ scale: 0.5 });
           const canvas = document.createElement('canvas');
-          canvas.width = viewport.width;
-          canvas.height = viewport.height;
+          canvas.width = Math.max(1, Math.round(viewport.width));
+          canvas.height = Math.max(1, Math.round(viewport.height));
           const ctx = canvas.getContext('2d');
           if (!ctx) continue;
           await page.render({ canvasContext: ctx, viewport }).promise;
-          imgs.push(canvas.toDataURL('image/jpeg', 0.85));
+          pages.push({
+            dataUrl: canvas.toDataURL('image/jpeg', 0.42),
+            width: canvas.width,
+            height: canvas.height,
+          });
           if (cancelled) return;
         }
-        if (!cancelled) setPageImages(imgs);
+        if (!cancelled) setPreviewPages(pages);
       } catch {
         if (!cancelled) setMessage('Could not show the preview right now. Download still works.');
       } finally {
@@ -1453,7 +1523,7 @@ export function PrintPreviewModal({
           </p>
         )}
 
-        {/* Step 3: Download PDF (always open to everyone with watermark!) */}
+        {/* Step 3: Download PDF (full high-resolution file served only on download!) */}
         <button
           type="button"
           onClick={() => void handleDownload()}
@@ -1466,7 +1536,7 @@ export function PrintPreviewModal({
 
         <p className="text-[11px] text-[#66635E]">
           {built
-            ? `${built.filename} · ${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'} · A4`
+            ? `${built.filename} · ${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'} · A4 · Download for sharp full-resolution PDF`
             : 'Preparing A4 preview…'}
         </p>
 
@@ -1474,16 +1544,21 @@ export function PrintPreviewModal({
           <p className="text-xs text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">{message}</p>
         )}
 
-        <div className="max-h-[68vh] overflow-y-auto rounded-xl bg-[#F4F3EF] p-3 space-y-3">
-          {busy && pageImages.length === 0 && (
-            <p className="py-16 text-center text-xs text-[#66635E]">Preparing pages…</p>
+        <div
+          className="max-h-[68vh] overflow-y-auto rounded-xl bg-[#F4F3EF] p-3 space-y-3 select-none"
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {busy && previewPages.length === 0 && (
+            <p className="py-16 text-center text-xs text-[#66635E]">Preparing preview…</p>
           )}
-          {pageImages.map((src, i) => (
-            <img
+          {previewPages.map((pg, i) => (
+            <ProtectedPdfPageCanvas
               key={i}
-              src={src}
-              alt={`Page ${i + 1} of ${pageImages.length}`}
-              className="w-full rounded-lg bg-white shadow-sm border border-[#E5E3DD]"
+              dataUrl={pg.dataUrl}
+              width={pg.width}
+              height={pg.height}
+              pageNumber={i + 1}
+              totalPages={previewPages.length}
             />
           ))}
         </div>

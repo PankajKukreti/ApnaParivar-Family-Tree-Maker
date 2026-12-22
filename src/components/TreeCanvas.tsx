@@ -905,11 +905,11 @@ export function TreeCanvas({
             role="tooltip"
             style={{
               left: `${hoveredPos.x + CARD_WIDTH / 2}px`,
-              top: `${Math.max(8, hoveredPos.y - (COMPACT_CARDS ? 18 : 36))}px`,
+              top: `${Math.max(8, hoveredPos.y - (COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS ? 20 : 36))}px`,
               transform: 'translateX(-50%)',
             }}
             className={`absolute z-30 pointer-events-none rounded-full bg-[#F5F5F1]/95 border border-[#DDDBD4] text-[#4B4944] font-medium whitespace-nowrap shadow-xs smooth-500 ${
-              COMPACT_CARDS ? 'px-1.5 py-0 text-[8px]' : 'px-2.5 py-1 text-[10.5px]'
+              COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS ? 'px-1.5 py-0 text-[8px]' : 'px-2.5 py-1 text-[10.5px]'
             }`}
           >
             {hoveredPerson.hometown
