@@ -75,6 +75,10 @@ export function saveSheetLink(spreadsheetId: string | null, tabName: string | nu
   }
 }
 
+export function clearSavedSheetLink(): void {
+  saveSheetLink(null, null);
+}
+
 async function googleFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, {
     ...init,

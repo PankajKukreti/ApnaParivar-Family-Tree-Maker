@@ -288,7 +288,7 @@ export function exportTreeJson(data: FamilyTreeData): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
@@ -450,4 +450,35 @@ export function saveShareMeta(patch: Partial<ShareMetaState>): ShareMetaState {
     /* ignore */
   }
   return next;
+}
+
+/** Clear all private family tree & account keys on Sign out (preserves harmless UI prefs: lang, quickstart_seen, tap_hint_seen) */
+export function clearPrivateStorageKeys(): void {
+  const exactKeys = [
+    STORAGE_KEYS.TREE,
+    STORAGE_KEYS.SUGGESTIONS,
+    STORAGE_KEYS.FEEDBACK,
+    STORAGE_KEYS.ENCOURAGEMENT,
+    STORAGE_KEYS.LAST_FEEDBACK_TS,
+    STORAGE_KEYS.LAST_SUGGESTION_TS,
+    STORAGE_KEYS.DRAFT,
+    STORAGE_KEYS.LAST_SELECTED,
+    PREPARED_FOR_KEY,
+    SHARE_META_KEY,
+    'family_tree_v1_google_sheet_id',
+    'family_tree_v1_google_sheet_tab',
+  ];
+  try {
+    exactKeys.forEach((k) => window.localStorage.removeItem(k));
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith('family_tree_v1_pinned_me_')) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // ignore storage errors
+  }
 }

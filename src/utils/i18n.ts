@@ -67,6 +67,13 @@ const DICT = {
     showFamilyTree: 'Show family tree',
     thisIsMe: 'This is me',
     pinnedAsMe: 'Pinned as Me',
+    signInToShare: 'Sign in to share',
+    checkForUpdate: 'Check for update',
+    messages: 'Messages',
+    showOnTree: 'Show on tree',
+    importBackup: 'Import & Backup',
+    startOver: 'Start Over',
+    updateReady: 'Checking…',
   },
   hi: {
     searchPlaceholder: 'नाम खोजें…',
@@ -116,6 +123,13 @@ const DICT = {
     showFamilyTree: 'फैमिली ट्री दिखाएँ',
     thisIsMe: 'यह मैं हूँ',
     pinnedAsMe: 'मैं (पिन)',
+    signInToShare: 'शेयर करने के लिए साइन इन करें',
+    checkForUpdate: 'अपडेट जाँचें',
+    messages: 'संदेश',
+    showOnTree: 'ट्री पर दिखाएँ',
+    importBackup: 'आयात और बैकअप',
+    startOver: 'फिर से शुरू करें',
+    updateReady: 'जाँच रहे हैं…',
   },
 } as const;
 

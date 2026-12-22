@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   User,
 } from 'firebase/auth';
 
@@ -139,6 +140,69 @@ export function getGoogleAccessToken(): string | null {
 
 export function clearGoogleAccessToken(): void {
   cachedAccessToken = null;
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  if (!auth) {
+    throw new Error(
+      'Google Sheets sign-in is not configured on this copy yet. Your tree still saves safely on this device.'
+    );
+  }
+  await signInWithRedirect(auth, provider);
+}
+
+/** Plain-English error message always displaying the exact live hostname so users spot old links/unauthorized domains */
+export function formatGoogleAuthError(err: unknown): {
+  message: string;
+  suggestRedirect: boolean;
+  suggestBrowserCopy: boolean;
+} {
+  const code = (err as { code?: string })?.code || '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const rawMsg = err instanceof Error ? err.message : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      message: 'Sign-in window closed before finishing. Tap Sign in to try again.',
+      suggestRedirect: false,
+      suggestBrowserCopy: false,
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      message: `Your browser blocked the sign-in window on ${host || 'this site'}. Try full-page sign-in below.`,
+      suggestRedirect: true,
+      suggestBrowserCopy: true,
+    };
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      message: `Sign-in is not enabled for ${host || 'this domain'} yet. Check Authorized domains or open the main link.`,
+      suggestRedirect: false,
+      suggestBrowserCopy: true,
+    };
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment' || /disallowed_useragent|webview/i.test(rawMsg)) {
+    return {
+      message: 'Google sign-in works best in Chrome or Safari. Copy the link and open it in your browser.',
+      suggestRedirect: false,
+      suggestBrowserCopy: true,
+    };
+  }
+  if (code === 'auth/network-request-failed') {
+    return {
+      message: 'No internet connection right now. Check your network and try again.',
+      suggestRedirect: false,
+      suggestBrowserCopy: false,
+    };
+  }
+  return {
+    message:
+      rawMsg ||
+      `Could not complete sign-in on ${host || 'this page'}. Try full-page sign-in or open in your browser.`,
+    suggestRedirect: true,
+    suggestBrowserCopy: true,
+  };
 }
 
 export async function signOutGoogle(): Promise<void> {
