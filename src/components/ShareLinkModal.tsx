@@ -61,6 +61,8 @@ export function ShareLinkModal({
   const [comments, setComments] = useState<ShareComment[]>([]);
   const [copyReqs, setCopyReqs] = useState<CopyRequest[]>([]);
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const needsFamilyName = !editingId && isGenericTreeTitle(data.treeTitle);
 
@@ -76,8 +78,8 @@ export function ShareLinkModal({
     } catch (e) {
       setError(
         e instanceof ShareNotReadyError
-          ? 'Sharing needs Google sign-in to be set up on this copy.'
-          : 'Could not load your links. Check that the Firestore database is created and its rules are published.'
+          ? 'Sharing needs Google sign-in to be set up first.'
+          : 'Could not load your shared links right now. Please try again in a moment.'
       );
     } finally {
       setLoading(false);
@@ -88,9 +90,11 @@ export function ShareLinkModal({
     if (isSignedIn) void refresh();
   }, [isSignedIn]);
 
-  const copy = async (text: string) => {
+  const copy = async (text: string, labelId = 'done') => {
     try {
       await navigator.clipboard.writeText(text);
+      setCopiedId(labelId);
+      window.setTimeout(() => setCopiedId((cur) => (cur === labelId ? null : cur)), 2000);
     } catch {
       /* link stays visible to copy by hand */
     }
@@ -139,8 +143,8 @@ export function ShareLinkModal({
     } catch (e) {
       setError(
         e instanceof ShareNotReadyError
-          ? 'Sharing needs Google sign-in to be set up on this copy.'
-          : 'Could not save the link. Check that the Firestore database is created and its rules are published.'
+          ? 'Sharing needs Google sign-in to be set up first.'
+          : 'Could not save the share link right now. Please try again.'
       );
     } finally {
       setBusy(false);
@@ -236,6 +240,7 @@ export function ShareLinkModal({
                 </span>
                 <input
                   type="text"
+                  enterKeyHint="done"
                   value={viewPw}
                   onChange={(e) => setViewPw(e.target.value)}
                   placeholder="At least 6 characters"
@@ -245,65 +250,76 @@ export function ShareLinkModal({
                 {viewPw && !viewPwOk && <span className="text-[11px] text-[#991B1B]">Use at least 6 characters.</span>}
               </label>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium">Download password (optional)</span>
-                <input
-                  type="text"
-                  value={downloadPw}
-                  onChange={(e) => setDownloadPw(e.target.value)}
-                  placeholder="Leave empty — viewers cannot download or print"
-                  autoComplete="off"
-                  className={input}
-                />
-                {downloadPw && !downloadPwOk && (
-                  <span className="text-[11px] text-[#991B1B]">Use at least 6 characters, or leave it empty.</span>
-                )}
-              </label>
+              <button
+                type="button"
+                onClick={() => setShowMoreOptions((v) => !v)}
+                className="text-xs font-medium text-[#14532D] hover:underline cursor-pointer"
+              >
+                {showMoreOptions ? 'Hide extra options' : '+ Add download password or invite emails'}
+              </button>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium">Invite by email (optional, extra to the password)</span>
-                <input
-                  type="text"
-                  value={emailsInput}
-                  onChange={(e) => setEmailsInput(e.target.value)}
-                  placeholder="e.g. ravi@gmail.com, meera@gmail.com"
-                  autoComplete="off"
-                  className={input}
-                />
-                <span className="text-[11px] text-[#66635E]">
-                  {parsedEmails.length > 0
-                    ? `${parsedEmails.length} invited — they sign in with Google AND enter the view password.`
-                    : 'Leave blank if anyone with the link and password can view.'}
-                </span>
-              </label>
+              {showMoreOptions && (
+                <div className="space-y-3 pt-1">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium">Download password (optional)</span>
+                    <input
+                      type="text"
+                      enterKeyHint="done"
+                      value={downloadPw}
+                      onChange={(e) => setDownloadPw(e.target.value)}
+                      placeholder="Leave empty — viewers can only view"
+                      autoComplete="off"
+                      className={input}
+                    />
+                    {downloadPw && !downloadPwOk && (
+                      <span className="text-[11px] text-[#991B1B]">Use at least 6 characters, or leave empty.</span>
+                    )}
+                  </label>
 
-              <div className="flex flex-wrap items-center gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium">Restrict to specific emails (optional)</span>
+                    <input
+                      type="text"
+                      enterKeyHint="done"
+                      value={emailsInput}
+                      onChange={(e) => setEmailsInput(e.target.value)}
+                      placeholder="ravi@gmail.com, meera@gmail.com"
+                      autoComplete="off"
+                      className={input}
+                    />
+                    {parsedEmails.length > 0 && (
+                      <span className="text-[11px] text-[#66635E]">
+                        {parsedEmails.length} invited
+                      </span>
+                    )}
+                  </label>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
                   disabled={!viewPwOk || !downloadPwOk || !titleOk || busy}
                   onClick={() => void handleSave()}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                  className="flex-1 min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
                 >
                   {busy ? 'Saving…' : editingId ? 'Update link' : 'Create link'}
                 </button>
-                {editingId && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (editingId) {
                       setEditingId(null);
                       setEmailsInput('');
-                    }}
-                    className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] text-sm cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                )}
+                    } else {
+                      onClose();
+                    }
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] text-sm cursor-pointer"
+                >
+                  {editingId ? 'Cancel' : 'Done'}
+                </button>
               </div>
-
-              <p className="text-[11px] text-[#66635E] leading-snug">
-                Private notes starting with “Check:” or “Unconfirmed” are never shared. Send the password separately from
-                the link (e.g. link on WhatsApp/Gmail, password by call).
-              </p>
             </div>
 
             {doneLink && (
@@ -313,10 +329,10 @@ export function ShareLinkModal({
                   <input readOnly value={doneLink.url} className={`${input} text-xs`} onFocus={(e) => e.target.select()} />
                   <button
                     type="button"
-                    onClick={() => void copy(doneLink.url)}
-                    className="min-h-[40px] px-3 rounded-xl border border-[#CBE0D1] bg-white text-xs font-medium cursor-pointer"
+                    onClick={() => void copy(doneLink.url, 'done')}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#CBE0D1] bg-white text-xs font-semibold text-[#14532D] cursor-pointer"
                   >
-                    Copy
+                    {copiedId === 'done' ? 'Copied!' : 'Copy link'}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -371,8 +387,8 @@ export function ShareLinkModal({
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      <button type="button" onClick={() => void copy(shareUrl)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                        Copy link
+                      <button type="button" onClick={() => void copy(shareUrl, s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs font-medium cursor-pointer">
+                        {copiedId === s.id ? 'Copied!' : 'Copy link'}
                       </button>
                       <button type="button" onClick={() => openGmailInvite(shareUrl, s.allowedEmails)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
                         Gmail
@@ -396,7 +412,7 @@ export function ShareLinkModal({
                         onClick={() => void showInbox(s.id)}
                         className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
                       >
-                        {openComments === s.id ? 'Hide inbox' : badgeCount > 0 ? `Inbox (${badgeCount} new)` : 'Comments & requests'}
+                        {openComments === s.id ? 'Hide messages' : badgeCount > 0 ? `Messages (${badgeCount} new)` : 'Messages'}
                       </button>
                       {confirmStop === s.id ? (
                         <>

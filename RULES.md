@@ -145,3 +145,65 @@ This document governs **`ApnaParivar: Family Tree Maker`** (by **Pankaj Kukreti*
 - **Print allowed, edit/copy locked:** Anyone who knows the PDF password can print (`userPermissions: ['print']`), while editing and copying stay blocked.
 - **Watermark & hidden mark:** Every PDF page carries a faint diagonal `"ApnaParivar"` watermark across the middle plus hidden provenance metadata (`"Made with ApnaParivar + link"`).
 - **"Not Known":** Unknown names display plainly as `"Not Known"` without `"Late"` or `"Mrs."` prefixes.
+
+---
+
+## Decisions added 21 Dec 2026 — v9 (keep these)
+
+### Desktop = Mobile Parity
+- Desktop and mobile offer the **same features**, only arranged for each screen size.
+- **Top-left `☰` Menu** on desktop, mobile, and view-only share links (never repeated on the right).
+- **3-step Starter Tree Wizard** is available on mobile as well as desktop.
+- Mobile Edit Mode includes editable **family title & origin/subtitle**, **`Chart prepared for`** footer field, and **`Undo` / `Redo`** buttons inside the floating bottom bar.
+
+### Single Flush Mobile Sheet & Vertical Thread Polish
+- Tapping a person on mobile opens **one unified flush bottom sheet** (`MemberDrawer`, no floating gap) with **`peek`** preview and **`full`** profile heights, controlled by touch swipe up/down.
+- Empty photo album grids stay hidden when a person has `0` photos (showing only a quiet `+ Add photo` link so Family Line sits directly beneath).
+- Mobile action buttons sit in a balanced **2-column grid**; copy avoids redundant `"Back"` / `"×"` pairs and Edit Mode helper notes.
+- **`My line`** puts **You at the top** with spouse and children underneath and **`Your roots`** going backwards below; **`Everyone`** keeps traditional 1st→8th Gen order.
+- When someone is highlighted on mobile, inactive vertical branch lines and dots dim to flat grey (`#DCDCD6`), a **`× Clear`** pill sits under the generation bar, cards scroll with top-bar offset (`scrollMarginTop`), and the floating bottom bar auto-hides while scrolling down.
+- Pinning **`This is me`** on a different person while already pinned asks for confirmation first (**Change / Cancel**).
+
+### PDF Preview, Language & Help
+- **A4 landscape PDF only** inside `PrintPreviewModal`: **Download PDF** is the single export button (no A3 toggle, Print, or Save as image), password controls stack vertically on phones, and **`Chart prepared for`** is editable right in preview.
+- Lightweight offline **`English | हिन्दी`** switch lives inside the `☰` Menu alongside visual mini-previews for **`With photos | Names only`**.
+- Keyboard shortcuts in the guide are plain non-clickable inline text; key words in FAQ answers are **bolded** (including Free & Privacy questions).
+- Click-only **`Send feedback`** link builds `mailto:pdygsp@gmail.com` only on click to deter scraping.
+
+### Google Sheets & Safe Updates
+- Simplified Google Sheets modal (bottom sheet on mobile, no duplicate profile card or `Sign out`, big green **`Open`** button with loading state, quiet secondary save with overwrite confirmation, automatic family naming from tab/eldest surname).
+- Returning to the app while signed in runs one lightweight timestamp check (`peekTabLastUpdated`) and shows a calm banner if the sheet has newer changes; the `☰` Menu shows an unsaved-changes dot when local edits differ from the last Google Sheet save.
+- `dist/version.json` build stamp powers automatic update checks (`apnaparivar-cache-v9`), and `ErrorBoundary` performs up to 2 silent retries without ever clearing saved browser family data.
+
+---
+
+## Decisions added 22 Dec 2026 — v10 (Design System & Symmetry Rule Sheet)
+
+### Visual Tokens & Exact Sizing (Never Mix Randomly)
+- **Fonts:** Display headings = `font-display` (Fraunces/serif), UI & cards = clean sans (`font-sans`), counts/zoom/dates = `tabular-nums`.
+- **Colors:** Background `#F7F7F5` (Edit mode `#EFECE5`), Card/Panel `#FFFFFF`, Primary ink `#1C1917`, Muted ink `#57544F` / `#66635E`, Border `#E5E5E0`, Primary accent **Forest Green** `#14532D` (hover `#166534`), Danger `#991B1B` on `#FEF2F2` border `#FECACA`, Soft highlight `#FFFDF5` border `#E5C97B`.
+- **Radii:** Modals = `rounded-3xl`, Floating drawers/cards = `rounded-2xl`, Buttons/inputs = `rounded-xl` (or `rounded-full` for floating pills), Small badges = `rounded-full` / `.keycap` (`border`, flat tint, non-clickable).
+- **Tap Targets & Heights:** Primary buttons = `44px–46px` (`h-11` / `min-h-[44px]`), Compact bar pills = `44px` outer height (`36px` inner buttons), Action button grids = **symmetric `grid-cols-2`** on **both mobile & desktop** (never uneven left-aligned wrapping).
+- **Motion:** Calm `ease-in-out` (`260ms–500ms`) for drawer/fade/state changes; instant follow-finger during drag/pan/wheel; respect `prefers-reduced-motion`.
+
+### Layer Order & Tree Rendering Rules
+- **Single source of truth for card size:** Call `setCompactCards(namesOnly)` **synchronously inside `useMemo` before `computeTreeLayout(...)`** — NEVER inside `useEffect`, so render dimensions and layout coordinates NEVER disagree.
+- **2-Pass SVG Layering:** Draw ALL faded/inactive grey connectors FIRST, ALL active `#14532D` green connectors (with subtle `#F7F7F5` halo) SECOND; draw ALL inactive marriage bridges FIRST, ALL active green bridges SECOND. Active path must never be sliced by grey lines.
+- **Zero double-nested boxes:** Couple grouping uses a soft borderless tint only (`opacity: 0.48`).
+- **Readable default zoom:** Big trees never open at `10%` dots — open centered on `pinnedMeId` (or top root) at `>= 0.55` (`namesOnly`) / `>= 0.65` (photos). The `%` button fits the entire tree on demand.
+
+### Parity, Clarity & Safety Rules
+- **Desktop = Mobile Parity:** Same features, same rules, adapted cleanly to screen size (`☰` Menu opens as a floating rounded card below the top-left pill on desktop, edge-swipe/drawer on mobile with swipe-left to close).
+- **Keep `With photos | Names only` in BOTH places:** Inside `☰` Menu (visual previews) AND bottom-right quick pill next to zoom on desktop/canvas.
+- **Contextual toasts near eyes:** Desktop notices (`Saved`, `Undo`, encouragement) sit bottom-center above the Recenter pill — never top-left far from actions.
+- **Zero duplicate inputs:** `Chart prepared for` edits in ONE place (Edit Mode) and still prints in every PDF footer automatically.
+- **Locked Share when signed out:** Menu clearly shows `"Sign in to share"`. PDF download stays open to everyone (watermarked A4) with the optional password box highlighted **above** `Download PDF`.
+- **Example Family Onboarding:** First edit on the Example family (signed out) offers a 1-tap **"Start my own family"** reset so dummy names never mix into a real tree.
+- **No dead empty states:** Empty lists (e.g., `Dates`) always provide a real next action button (`Add birthday`).
+- **No developer jargon:** Plain everyday English everywhere — no `Firestore rules`, no raw `.csv` in primary buttons.
+- **Mobile keyboard ergonomics:** `enterKeyHint="done"` on search/text inputs; hide floating bottom dock while typing in Search; `Swipe left/right/down` inside Photo Lightbox.
+- **PWA / Auth / Sign-Out Safety:**
+  - Always show `window.location.hostname` in inline sign-in errors, plus manual **`Try full-page sign-in`** and **`Copy link for browser`** fallback buttons.
+  - Service worker (`apnaparivar-cache-v10`) excludes `/__/auth/`; safe **`Check for update`** button next to version stamp (`v10 · 22 Dec 2026`) refreshes only code cache, never user data.
+  - **Sign out** lives quietly at the bottom of the Menu, warns if `hasUnsavedSheetChanges`, clears ALL private `localStorage` keys (`clearPrivateStorageKeys()`), skips auto-save overwrite, and resets cleanly to the Example family.
+  - `beforeunload` warning triggers **only** when `hasUnsavedSheetChanges` is true.

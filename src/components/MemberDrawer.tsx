@@ -649,7 +649,7 @@ export function MemberDrawer({
                   className="text-[11px] font-medium text-[#14532D] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <ImagePlus className="w-3.5 h-3.5" />
-                  + Add photo
+                  Add photo
                 </button>
               </div>
 
@@ -746,11 +746,42 @@ export function MemberDrawer({
               )}
             </div>
 
-            {/* 6. Email-Thread Family Links (Parents -> You & Spouse / Siblings -> Children) */}
-            <div className="mt-6 pt-4 border-t border-[#EAE9E4] space-y-2.5">
+            {/* 6. Email-Thread Family Links (Grandparents -> Parents -> You & Spouse / Siblings -> Children) */}
+            <div className="mt-5 pt-4 border-t border-[#EAE9E4] space-y-2.5">
               <h3 className="text-xs font-semibold text-[#57544F]">Family Line</h3>
 
-              {/* Top thread node: Parents */}
+              {/* Grandparents row when available (3 generations visible at once!) */}
+              {(() => {
+                const grandparentIds = Array.from(
+                  new Set(parentIds.flatMap((pid) => getParentIds(data, pid)))
+                ).filter((gid) => Boolean(data.people[gid]));
+                if (grandparentIds.length === 0) return null;
+                return (
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F5F4F0] border border-[#E5E3DC] text-[10px] font-medium text-[#666059]">
+                      Grandparents
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {grandparentIds.map((id) => {
+                        const rel = data.people[id];
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => onJumpToPerson(id)}
+                            className="min-h-[32px] px-2.5 py-1 rounded-full bg-[#FAF9F6] hover:bg-[#ECECE7] border border-[#E5E4DF] text-[11.5px] font-medium text-[#44403C] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {renderDot(Boolean(rel?.isLate), '#9CA3AF')}
+                            <span>{formatFullName(rel)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Thread node: Parents */}
               <div className="space-y-1.5">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F1F2F4] border border-[#E2E4E8] text-[10.5px] font-medium text-[#525866]">
                   Parents
@@ -912,14 +943,14 @@ export function MemberDrawer({
               </div>
             </div>
 
-            {/* 7. Balanced Action Buttons (2-column grid on mobile, compact row on desktop) */}
-            <div className="mt-6 pt-4 border-t border-[#EAE9E4]">
-              <div className="grid grid-cols-2 md:flex md:flex-wrap gap-2">
+            {/* 7. Balanced Action Buttons (symmetric 2-column grid on BOTH mobile & desktop) */}
+            <div className="mt-5 pt-4 border-t border-[#EAE9E4]">
+              <div className="grid grid-cols-2 gap-2">
                 {canAddParents && (
                   <button
                     type="button"
                     onClick={() => onOpenAddParents(personId)}
-                    className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
                     <span className="truncate">Add Parents</span>
@@ -929,7 +960,7 @@ export function MemberDrawer({
                   <button
                     type="button"
                     onClick={() => onOpenAddSpouse(personId)}
-                    className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
+                    className="min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Heart className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
                     <span className="truncate">{unions.length === 1 ? 'Add 2nd Spouse' : 'Add Spouse'}</span>
@@ -938,7 +969,7 @@ export function MemberDrawer({
                 <button
                   type="button"
                   onClick={() => onOpenAddChildren(personId)}
-                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
                   <span className="truncate">Add Children</span>
@@ -946,7 +977,7 @@ export function MemberDrawer({
                 <button
                   type="button"
                   onClick={() => onDuplicateSibling(personId)}
-                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Users className="w-3.5 h-3.5 text-[#57544F] shrink-0" />
                   <span className="truncate">Copy Person</span>
@@ -954,7 +985,7 @@ export function MemberDrawer({
                 <button
                   type="button"
                   onClick={handleCopyName}
-                  className="min-h-[42px] md:min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center md:justify-start gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#1C1917] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {copiedName ? <Check className="w-3.5 h-3.5 text-[#14532D] shrink-0" /> : <Copy className="w-3.5 h-3.5 text-[#57544F] shrink-0" />}
                   <span className="truncate">{copiedName ? 'Copied' : 'Copy Name'}</span>
@@ -1077,11 +1108,32 @@ export function MemberDrawer({
         </div>
       </aside>
 
-      {/* Full-Screen Photo Lightbox with Left / Right Navigation & Esc Close */}
+      {/* Full-Screen Photo Lightbox with Swipe Left/Right, Swipe Down & Esc Close */}
       {activeLightboxItem && lightboxIndex !== null && (
         <div
           className="fixed inset-0 z-50 bg-black/82 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 smooth-500"
           onClick={() => setLightboxIndex(null)}
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            (e.currentTarget as HTMLElement).dataset.sx = String(e.touches[0].clientX);
+            (e.currentTarget as HTMLElement).dataset.sy = String(e.touches[0].clientY);
+          }}
+          onTouchEnd={(e) => {
+            const sx = Number((e.currentTarget as HTMLElement).dataset.sx || 'NaN');
+            const sy = Number((e.currentTarget as HTMLElement).dataset.sy || 'NaN');
+            if (!Number.isFinite(sx) || !Number.isFinite(sy) || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - sx;
+            const dy = e.changedTouches[0].clientY - sy;
+            if (dy > 80 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+              setLightboxIndex(null);
+            } else if (galleryItems.length > 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+              setLightboxIndex(
+                dx < 0
+                  ? (lightboxIndex + 1) % galleryItems.length
+                  : (lightboxIndex - 1 + galleryItems.length) % galleryItems.length
+              );
+            }
+          }}
           role="dialog"
           aria-label="Photo viewer"
         >

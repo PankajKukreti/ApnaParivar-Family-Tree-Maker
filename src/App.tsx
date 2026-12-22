@@ -56,6 +56,7 @@ import { getShortRelationLabel } from './utils/relationships';
 import {
   SavedFormDraft,
   clearFormDraft,
+  clearPrivateStorageKeys,
   cloneTree,
   dismissEncouragement,
   exportTreeJson,
@@ -129,7 +130,7 @@ import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 /** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v9 · 21 Dec 2026';
+const APP_VERSION = 'v10 · 22 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -256,7 +257,13 @@ export default function App() {
   const removedTimerRef = useRef<number | null>(null);
   const modeTimerRef = useRef<number | null>(null);
   const signInHintTimerRef = useRef<number | null>(null);
+  const relayoutTimerRef = useRef<number | null>(null);
+  const skipNextAutoSaveRef = useRef(false);
   const allowingExitRef = useRef(false);
+  const [isRelayouting, setIsRelayouting] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [showStartOwnPrompt, setShowStartOwnPrompt] = useState(false);
+  const [mobileSearchFocused, setMobileSearchFocused] = useState(false);
   const backGuardRef = useRef({
     showExitConfirm: false,
     pendingPinPersonId: null as string | null,
@@ -309,11 +316,15 @@ export default function App() {
     signInHintTimerRef.current = window.setTimeout(() => setHighlightSignIn(false), 2800);
   }, []);
 
-  // Auto-save every change safely on this device
+  // Auto-save every change safely on this device (skip right after Sign out cleanup)
   const isFirstMount = useRef(true);
   useEffect(() => {
     if (isFirstMount.current) {
       isFirstMount.current = false;
+      return;
+    }
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
       return;
     }
     const res = saveTreeData(data);
@@ -324,6 +335,17 @@ export default function App() {
       setSaveError(res.error || 'Could not save your changes right now.');
     }
   }, [data, showNotice]);
+
+  // Warn before closing/reloading ONLY when there are unsaved Google Sheets changes
+  useEffect(() => {
+    if (!hasUnsavedSheetChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedSheetChanges]);
 
   useEffect(() => {
     saveRoleMode(roleMode);
@@ -458,15 +480,61 @@ export default function App() {
     [showNotice]
   );
 
+  const handleToggleNamesOnly = useCallback((compact: boolean) => {
+    setIsRelayouting(true);
+    if (relayoutTimerRef.current) window.clearTimeout(relayoutTimerRef.current);
+    saveNamesOnly(compact);
+    setNamesOnlyChoice(compact);
+    relayoutTimerRef.current = window.setTimeout(() => setIsRelayouting(false), 380);
+  }, []);
+
+  const performSignOutCleanup = useCallback(async () => {
+    try {
+      await signOutGoogle();
+    } catch {
+      // still clear local state cleanly
+    }
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    if (removedTimerRef.current) window.clearTimeout(removedTimerRef.current);
+    clearPrivateStorageKeys();
+    skipNextAutoSaveRef.current = true;
+    setGoogleUser(null);
+    setGoogleToken(null);
+    setLastGoogleSavedSig(null);
+    setLastGoogleSavedAt(null);
+    setRemoteSheetUpdate(null);
+    setDismissedContinueSheet(false);
+    setShareInboxCount(0);
+    setShareMeta({});
+    setPendingResumeDraft(null);
+    setPendingResumePersonId(null);
+    setPinnedMeId(null);
+    setSuggestions([]);
+    setPreparedFor('');
+    setPast([]);
+    setFuture([]);
+    setSelectedId(null);
+    setDirectLineOnly(false);
+    setCollapsedUnionIds(new Set());
+    setSaveError(null);
+    setRemovedToast(null);
+    setRoleMode('guest');
+    setShowSignOutConfirm(false);
+    setData(cloneTree(SAMPLE_FAMILY_DATA));
+    showNotice('Signed out · Showing example family');
+  }, [showNotice]);
+
   const ensureEditModeThen = useCallback(
     (action: () => void) => {
       if (roleMode === 'master') {
         action();
+      } else if (!googleUser && isShowingSampleTree) {
+        setShowStartOwnPrompt(true);
       } else {
         switchModeSmoothly('master', action, 'You are editing');
       }
     },
-    [roleMode, switchModeSmoothly]
+    [roleMode, googleUser, isShowingSampleTree, switchModeSmoothly]
   );
 
   const commitChange = useCallback((updater: (draft: FamilyTreeData) => void) => {
@@ -503,9 +571,6 @@ export default function App() {
     Object.keys(data.people).length >= BIG_FAMILY_SIZE ||
     Math.max(0, ...Object.values(generations)) > 4;
   const namesOnly = namesOnlyChoice ?? isBigFamily;
-  useEffect(() => {
-    setCompactCards(namesOnly);
-  }, [namesOnly]);
   const branchThemes = useMemo(
     () => computeBranchThemes(data, generations),
     [data, generations]
@@ -514,18 +579,18 @@ export default function App() {
     () => computeSelectionContext(data, selectedId, generations),
     [data, selectedId, generations]
   );
-  const layout = useMemo(
-    () =>
-      computeTreeLayout(
-        data,
-        generations,
-        collapsedUnionIds,
-        directLineOnly,
-        selection,
-        branchThemes
-      ),
-    [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly]
-  );
+  // Set card dimensions SYNCHRONOUSLY before computeTreeLayout so render and layout NEVER disagree!
+  const layout = useMemo(() => {
+    setCompactCards(namesOnly);
+    return computeTreeLayout(
+      data,
+      generations,
+      collapsedUnionIds,
+      directLineOnly,
+      selection,
+      branchThemes
+    );
+  }, [data, generations, collapsedUnionIds, directLineOnly, selection, branchThemes, namesOnly]);
 
   useEffect(() => {
     if (selectedId && !data.people[selectedId]) {
@@ -1474,6 +1539,10 @@ export default function App() {
               onOffCenterChange={setIsViewOffCenter}
               recenterNonce={recenterNonce}
               focusRequestId={focusRequest}
+              pinnedMeId={validPinnedMeId}
+              namesOnly={namesOnly}
+              onToggleNamesOnly={handleToggleNamesOnly}
+              isRelayouting={isRelayouting}
             />
 
             {/* Calm Centered Empty-Tree Welcome Card on Desktop */}
@@ -1578,6 +1647,7 @@ export default function App() {
             onQuickAddChild={(id) => ensureEditModeThen(() => setActiveModal({ type: 'addChildren', personId: id }))}
             onStartBlankAdd={() => ensureEditModeThen(() => setActiveModal({ type: 'createMember' }))}
             onOpenSpreadsheet={() => setActiveModal({ type: 'spreadsheetImport' })}
+            onOpenMenu={() => setMobileMenuOpen(true)}
           />
 
           {/* Solid Opaque Single-Row Mobile Top Bar (< 768px): flush with sticky generation chips */}
@@ -1611,9 +1681,18 @@ export default function App() {
                 <Search className="w-4 h-4 text-[#66635E] shrink-0" />
                 <input
                   type="search"
+                  enterKeyHint="done"
                   value={searchQuery}
-                  onFocus={() => setSearchOpen(true)}
-                  onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
+                  onFocus={() => {
+                    setSearchOpen(true);
+                    setMobileSearchFocused(true);
+                  }}
+                  onBlur={() =>
+                    window.setTimeout(() => {
+                      setSearchOpen(false);
+                      setMobileSearchFocused(false);
+                    }, 180)
+                  }
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
                     setSearchOpen(true);
@@ -1727,7 +1806,9 @@ export default function App() {
           {/* Mobile Floating Bottom Bar (< 768px): auto-hides on scroll down, includes Undo/Redo in Edit Mode */}
           <div
             className={`no-print md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 select-none transition-transform duration-300 ${
-              mobileBarHidden && !removedToast && !saveNotice ? 'translate-y-24 pointer-events-none' : 'translate-y-0'
+              mobileSearchFocused || (mobileBarHidden && !removedToast && !saveNotice)
+                ? 'translate-y-28 pointer-events-none opacity-0'
+                : 'translate-y-0 opacity-100'
             }`}
           >
             {removedToast && (
@@ -1894,79 +1975,6 @@ export default function App() {
                   </span>
                 )}
               </div>
-
-              {/* Quiet contextual notices (completely hidden when idle!) */}
-              {saveNotice && (
-                <div className="floating-pill rounded-full px-3.5 py-1.5 text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 smooth-500">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{saveNotice}</span>
-                </div>
-              )}
-
-              {removedToast && (
-                <div className="floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 smooth-500">
-                  <span>Removed {removedToast}</span>
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    Undo
-                  </button>
-                </div>
-              )}
-
-              {(pendingResumeDraft || pendingResumePersonId) && (
-                <div className="floating-pill rounded-2xl pl-3.5 pr-2 py-2 text-xs text-[#1C1917] flex items-center gap-2 shadow-md">
-                  <span className="font-medium">Continue where you left off?</span>
-                  <button
-                    type="button"
-                    onClick={handleResumeDraft}
-                    className="px-2.5 py-1 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
-                  >
-                    Resume
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearFormDraft();
-                      setPendingResumeDraft(null);
-                      setPendingResumePersonId(null);
-                    }}
-                    className="px-2 py-1 rounded-lg text-[#66635E] hover:bg-[#F4F0E8] text-[11px] cursor-pointer"
-                  >
-                    Discard
-                  </button>
-                </div>
-              )}
-
-              {saveError && (
-                <div className="rounded-2xl px-3.5 py-2 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] shadow-sm flex items-center gap-2 max-w-xs">
-                  <span>{saveError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSaveError(null)}
-                    aria-label="Dismiss error"
-                    className="p-0.5 text-[#991B1B]/70 shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {encouragement && (
-                <div className="floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#14532D] flex items-center gap-2 smooth-500">
-                  <span>{encouragement.text}</span>
-                  <button
-                    type="button"
-                    onClick={() => setEncouragementState(dismissEncouragement(encouragement.id))}
-                    aria-label="Dismiss message"
-                    className="w-6 h-6 rounded-full flex items-center justify-center text-[#14532D]/70 hover:bg-[#ECFDF5] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
             </div>
 
             {/* Top-Center Always-Visible Search Pill (exact 44px height + photo results + Enter jump!) */}
@@ -1976,6 +1984,7 @@ export default function App() {
                 <input
                   ref={searchInputRef}
                   type="search"
+                  enterKeyHint="done"
                   value={searchQuery}
                   onFocus={() => setSearchOpen(true)}
                   onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
@@ -2276,11 +2285,78 @@ export default function App() {
             </div>
           )}
 
-          {/* Bottom-Center Floating Tool Dock — Desktop only (mobile scrolls vertically!) */}
-          <div className="no-print hidden md:flex fixed bottom-4 left-1/2 -translate-x-1/2 z-30 items-center gap-2 select-none">
+          {/* Bottom-Center Contextual Notices & Floating Tool Dock — Desktop only (minimal eye travel!) */}
+          <div className="no-print hidden md:flex fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex-col items-center gap-2 select-none pointer-events-none">
+            {saveError && (
+              <div className="pointer-events-auto rounded-2xl px-3.5 py-2 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] shadow-md flex items-center gap-2 max-w-md">
+                <span>{saveError}</span>
+                <button
+                  type="button"
+                  onClick={() => setSaveError(null)}
+                  aria-label="Dismiss error"
+                  className="p-0.5 text-[#991B1B]/70 shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            {(pendingResumeDraft || pendingResumePersonId) && (
+              <div className="pointer-events-auto floating-pill rounded-2xl pl-3.5 pr-2 py-2 text-xs text-[#1C1917] flex items-center gap-2 shadow-md">
+                <span className="font-medium">Continue where you left off?</span>
+                <button
+                  type="button"
+                  onClick={handleResumeDraft}
+                  className="px-2.5 py-1 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearFormDraft();
+                    setPendingResumeDraft(null);
+                    setPendingResumePersonId(null);
+                  }}
+                  className="px-2 py-1 rounded-lg text-[#66635E] hover:bg-[#F4F0E8] text-[11px] cursor-pointer"
+                >
+                  Discard
+                </button>
+              </div>
+            )}
+            {removedToast && (
+              <div className="pointer-events-auto floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#1C1917] flex items-center gap-2 shadow-md smooth-500">
+                <span>Removed {removedToast}</span>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  className="px-2.5 py-0.5 rounded-full bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  {t(lang, 'undo')}
+                </button>
+              </div>
+            )}
+            {!removedToast && saveNotice && (
+              <div className="pointer-events-auto floating-pill rounded-full px-3.5 py-1.5 text-xs font-medium text-[#14532D] inline-flex items-center gap-1.5 shadow-sm smooth-500">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{saveNotice}</span>
+              </div>
+            )}
+            {!removedToast && !saveNotice && encouragement && (
+              <div className="pointer-events-auto floating-pill rounded-full pl-3.5 pr-2 py-1.5 text-xs font-medium text-[#14532D] flex items-center gap-2 shadow-sm smooth-500">
+                <span>{encouragement.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setEncouragementState(dismissEncouragement(encouragement.id))}
+                  aria-label="Dismiss message"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-[#14532D]/70 hover:bg-[#ECFDF5] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <nav
               aria-label="Canvas tools"
-              className="floating-pill h-11 rounded-full px-1.5 flex items-center gap-1"
+              className="pointer-events-auto floating-pill h-11 rounded-full px-1.5 flex items-center gap-1"
             >
               {/* Center Recenter button — automatically highlights gently when zoomed or panned away! */}
               <button
@@ -2562,11 +2638,9 @@ export default function App() {
             setGoogleToken(res.accessToken);
             return res.accessToken;
           }}
-          onSignOut={async () => {
-            await signOutGoogle();
-            setGoogleUser(null);
-            setGoogleToken(null);
-            showNotice('Signed out of Google');
+          onSignOut={() => {
+            setActiveModal({ type: 'none' });
+            setShowSignOutConfirm(true);
           }}
           onTokenExpired={() => {
             clearGoogleAccessToken();
@@ -2660,10 +2734,7 @@ export default function App() {
         hasPinnedMe={Boolean(validPinnedMeId)}
         pinnedMeName={validPinnedMeId ? data.people[validPinnedMeId]?.name : null}
         cardStyleCompact={namesOnly}
-        onChangeCardStyle={(compact) => {
-          saveNamesOnly(compact);
-          setNamesOnlyChoice(compact);
-        }}
+        onChangeCardStyle={handleToggleNamesOnly}
         onGoToMe={handleGoToMe}
         onInstallApp={() => installAppFn?.()}
         onGoogleSignIn={async () => {
@@ -2672,14 +2743,17 @@ export default function App() {
           setGoogleToken(res.accessToken);
           showNotice('Signed in with Google');
         }}
-        onGoogleSignOut={async () => {
-          await signOutGoogle();
-          setGoogleUser(null);
-          setGoogleToken(null);
-          showNotice('Signed out of Google');
+        onGoogleSignOut={() => {
+          setMobileMenuOpen(false);
+          setShowSignOutConfirm(true);
         }}
         onOpenGoogleSheets={() => setActiveModal({ type: 'googleSheets' })}
         onOpenShareLink={() => {
+          if (!googleUser) {
+            triggerHighlightSignIn();
+            showNotice('Sign in with Google to share a view-only link');
+            return;
+          }
           setInitialEditShareId(null);
           setActiveModal({ type: 'shareLink' });
         }}
@@ -2830,6 +2904,121 @@ export default function App() {
                 className="flex-1 h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-semibold cursor-pointer"
               >
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Safe Sign-out Confirmation (warns if Google Sheets has unsaved edits + resets cleanly to Example family) */}
+      {showSignOutConfirm && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowSignOutConfirm(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                Sign out?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                {hasUnsavedSheetChanges
+                  ? 'You have changes not saved to Google Sheets yet. Save them first, or sign out and reset this device to the example family.'
+                  : 'Signing out clears your saved tree from this browser and shows the example family again.'}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              {hasUnsavedSheetChanges && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSignOutConfirm(false);
+                    setActiveModal({ type: 'googleSheets' });
+                  }}
+                  className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+                >
+                  Save to Sheets first
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void performSignOutCleanup()}
+                className={`w-full h-11 rounded-2xl text-sm font-semibold cursor-pointer ${
+                  hasUnsavedSheetChanges
+                    ? 'border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
+                    : 'bg-[#1C1917] text-white hover:bg-[#292524]'
+                }`}
+              >
+                Sign out &amp; reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSignOutConfirm(false)}
+                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Calm 1-tap prompt when editing on top of the Example family */}
+      {showStartOwnPrompt && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowStartOwnPrompt(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-5 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                Start your own tree?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                This is an example family. Clear the sample names to start fresh, or keep editing this example.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStartOwnPrompt(false);
+                  setPast((h) => [...h.slice(-24), data]);
+                  setFuture([]);
+                  setData({
+                    treeTitle: 'Family Tree',
+                    version: 1,
+                    updatedAt: new Date().toISOString(),
+                    people: {},
+                    unions: {},
+                  });
+                  setCollapsedUnionIds(new Set());
+                  focusPerson(null);
+                  setRoleMode('master');
+                  setActiveModal({ type: 'starterWizard' });
+                }}
+                className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+              >
+                Start my own family
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowStartOwnPrompt(false);
+                  switchModeSmoothly('master', undefined, 'You are editing');
+                }}
+                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
+              >
+                Keep editing example
               </button>
             </div>
           </div>

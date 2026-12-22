@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   CalendarHeart,
   Cloud,
@@ -17,6 +17,7 @@ import {
   Mail,
   MessageSquare,
   Pencil,
+  RefreshCw,
   RotateCcw,
   Share2,
   Upload,
@@ -27,6 +28,9 @@ import {
 import { User } from 'firebase/auth';
 import { ApnaParivarLogo } from './ApnaParivarLogo';
 import { AppLang, openFeedbackEmail, t } from '../utils/i18n';
+import { formatGoogleAuthError, signInWithGoogleRedirect } from '../utils/googleAuth';
+import { copyToClipboard } from '../utils/storage';
+import { checkForAppUpdate } from './PWAUpdateBanner';
 
 interface MobileMenuDrawerProps {
   open: boolean;
@@ -50,7 +54,7 @@ interface MobileMenuDrawerProps {
   onGoToMe?: () => void;
   onInstallApp?: () => void;
   onGoogleSignIn?: () => Promise<void>;
-  onGoogleSignOut?: () => Promise<void>;
+  onGoogleSignOut?: () => void | Promise<void>;
   onOpenGoogleSheets?: () => void;
   onOpenShareLink?: () => void;
   onOpenDownload: () => void;
@@ -134,7 +138,15 @@ export function MobileMenuDrawer({
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmBlank, setConfirmBlank] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
-  const [authNote, setAuthNote] = useState<string | null>(null);
+  const [authNote, setAuthNote] = useState<{
+    message: string;
+    suggestRedirect: boolean;
+    suggestBrowserCopy: boolean;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'updated' | 'offline'>('idle');
+  const [dragX, setDragX] = useState(0);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   if (!open) return null;
   const isViewer = mode === 'viewer';
@@ -155,13 +167,28 @@ export function MobileMenuDrawer({
       await onGoogleSignIn();
       onClose();
     } catch (err) {
-      setAuthNote(
-        err instanceof Error
-          ? err.message
-          : 'Google Sign-In is optional and not configured on this copy yet.'
-      );
+      setAuthNote(formatGoogleAuthError(err));
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setAuthBusy(true);
+    setAuthNote(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setAuthNote(formatGoogleAuthError(err));
+      setAuthBusy(false);
+    }
+  };
+
+  const handleCopyBrowserLink = async () => {
+    const ok = await copyToClipboard(window.location.href);
+    if (ok) {
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
     }
   };
 
@@ -176,23 +203,68 @@ export function MobileMenuDrawer({
     }
   };
 
+  const handleCheckUpdate = async () => {
+    setUpdateStatus('checking');
+    const result = await checkForAppUpdate();
+    setUpdateStatus(result);
+    if (result !== 'updated') {
+      window.setTimeout(() => setUpdateStatus('idle'), 3000);
+    }
+  };
+
+  const handleDrawerTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (e.touches.length !== 1) return;
+    swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handleDrawerTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+    if (dx < 0 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+      setDragX(dx);
+    }
+  };
+
+  const handleDrawerTouchEnd = () => {
+    if (dragX < -72) {
+      setDragX(0);
+      swipeStartRef.current = null;
+      onClose();
+      return;
+    }
+    setDragX(0);
+    swipeStartRef.current = null;
+  };
+
   const rowCls =
     'w-full min-h-[44px] px-3.5 rounded-2xl text-left text-[13.5px] font-medium text-[#1C1917] bg-white hover:bg-[#F5F4EF] border border-[#EFECE6] flex items-center gap-3 cursor-pointer';
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex no-print"
+      className="fixed inset-0 z-[60] flex md:items-start md:justify-start md:pt-[68px] md:pl-4 md:pb-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-label="ApnaParivar menu"
     >
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-black/35 md:bg-black/20 backdrop-blur-[2px]"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <aside className="relative z-10 w-[86vw] max-w-[332px] h-full bg-[#FAF9F7] shadow-2xl border-r border-[#E5E5E0] flex flex-col">
+      <aside
+        onTouchStart={handleDrawerTouchStart}
+        onTouchMove={handleDrawerTouchMove}
+        onTouchEnd={handleDrawerTouchEnd}
+        style={
+          dragX < 0
+            ? { transform: `translateX(${dragX}px)`, transition: 'none' }
+            : { transition: 'transform 260ms ease-in-out' }
+        }
+        className="relative z-10 w-[86vw] max-w-[332px] md:w-[340px] h-full md:h-auto md:max-h-[calc(100vh-84px)] bg-[#FAF9F7] shadow-2xl border-r md:border border-[#E5E5E0] md:rounded-2xl flex flex-col overflow-hidden"
+      >
         <div className="px-4 h-14 bg-white border-b border-[#EFECE6] flex items-center justify-between shrink-0">
           <ApnaParivarLogo />
           <button
@@ -206,9 +278,45 @@ export function MobileMenuDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
-          {/* Account & single Google Sheets entry point (Sign out lives ONLY here!) */}
+          {/* Language switch right at the top (first fold, always visible without scrolling!) */}
+          {onChangeLang && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white border border-[#EFECE6]">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#57544F] shrink-0">
+                <Languages className="w-3.5 h-3.5 text-[#14532D]" />
+                {t(lang, 'language')}
+              </span>
+              <div className="inline-flex p-0.5 rounded-xl bg-[#F4F3EE] border border-[#E5E5E0]">
+                <button
+                  type="button"
+                  aria-pressed={lang === 'en'}
+                  onClick={() => onChangeLang('en')}
+                  className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                    lang === 'en'
+                      ? 'bg-[#14532D] text-white shadow-2xs'
+                      : 'text-[#44403C] hover:text-[#1C1917]'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={lang === 'hi'}
+                  onClick={() => onChangeLang('hi')}
+                  className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                    lang === 'hi'
+                      ? 'bg-[#14532D] text-white shadow-2xs'
+                      : 'text-[#44403C] hover:text-[#1C1917]'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Account & single Google Sheets entry point (Sign out lives quietly at the bottom!) */}
           {!isViewer && onGoogleSignIn && (
-            <div className="rounded-2xl bg-white border border-[#E5E5E0] p-3.5 space-y-3 shadow-2xs">
+            <div className="rounded-2xl bg-white border border-[#E5E5E0] p-3.5 space-y-2.5 shadow-2xs">
               {googleUser ? (
                 <>
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -233,35 +341,22 @@ export function MobileMenuDrawer({
                       <p className="text-[11px] text-[#66635E] truncate">{googleUser.email}</p>
                     </div>
                   </div>
-                  <div className="flex gap-2">
-                    {onOpenGoogleSheets && (
-                      <button
-                        type="button"
-                        onClick={() => runAndClose(onOpenGoogleSheets)}
-                        className="relative flex-1 h-10 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Cloud className="w-4 h-4" />
-                        {t(lang, 'googleSheets')}
-                        {hasUnsavedSheetChanges && (
-                          <span
-                            title="Changes not yet saved to Google Sheets"
-                            className="w-2 h-2 rounded-full bg-[#FBBF24] absolute top-1.5 right-2"
-                          />
-                        )}
-                      </button>
-                    )}
-                    {onGoogleSignOut && (
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={() => void handleSignOutClick()}
-                        className="h-10 px-3.5 rounded-xl border border-[#D4D4CE] bg-white hover:bg-[#F5F4EF] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        {t(lang, 'signOut')}
-                      </button>
-                    )}
-                  </div>
+                  {onOpenGoogleSheets && (
+                    <button
+                      type="button"
+                      onClick={() => runAndClose(onOpenGoogleSheets)}
+                      className="relative w-full h-10 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Cloud className="w-4 h-4" />
+                      {t(lang, 'googleSheets')}
+                      {hasUnsavedSheetChanges && (
+                        <span
+                          title="Changes not yet saved to Google Sheets"
+                          className="w-2 h-2 rounded-full bg-[#FBBF24] absolute top-1.5 right-2"
+                        />
+                      )}
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
@@ -278,7 +373,33 @@ export function MobileMenuDrawer({
                     <LogIn className="w-4 h-4 text-[#14532D]" />
                     {authBusy ? 'Signing in…' : t(lang, 'signIn')}
                   </button>
-                  {authNote && <p className="text-[11px] text-[#78746E] leading-snug">{authNote}</p>}
+                  {authNote && (
+                    <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-2.5 space-y-2">
+                      <p className="text-[11px] text-[#991B1B] leading-snug">{authNote.message}</p>
+                      {(authNote.suggestRedirect || authNote.suggestBrowserCopy) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {authNote.suggestRedirect && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRedirectSignIn()}
+                              className="h-8 px-2.5 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Try full-page sign-in
+                            </button>
+                          )}
+                          {authNote.suggestBrowserCopy && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyBrowserLink()}
+                              className="h-8 px-2.5 rounded-lg bg-white border border-[#D4D4CE] text-[11px] font-medium text-[#1C1917] cursor-pointer"
+                            >
+                              {copiedLink ? 'Copied!' : 'Copy link for browser'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -303,14 +424,26 @@ export function MobileMenuDrawer({
             {!isViewer && onOpenShareLink && (
               <button
                 type="button"
-                onClick={() => runAndClose(onOpenShareLink)}
-                className={`${rowCls} justify-between`}
+                onClick={() => {
+                  if (!googleUser) {
+                    onOpenShareLink();
+                    return;
+                  }
+                  runAndClose(onOpenShareLink);
+                }}
+                className={`${rowCls} justify-between ${!googleUser ? 'opacity-75' : ''}`}
               >
                 <span className="flex items-center gap-3 min-w-0">
-                  <Link2 className="w-4 h-4 text-[#14532D] shrink-0" />
-                  <span className="truncate">{t(lang, 'shareLink')}</span>
+                  {googleUser ? (
+                    <Link2 className="w-4 h-4 text-[#14532D] shrink-0" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-[#78746E] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {googleUser ? t(lang, 'shareLink') : t(lang, 'signInToShare')}
+                  </span>
                 </span>
-                {shareInboxCount > 0 && (
+                {googleUser && shareInboxCount > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-[#14532D] text-white text-[10.5px] font-semibold tabular-nums shrink-0">
                     {shareInboxCount} new
                   </span>
@@ -462,41 +595,6 @@ export function MobileMenuDrawer({
               </div>
             )}
 
-            {/* Offline English | हिन्दी switch */}
-            {onChangeLang && (
-              <div className="rounded-2xl bg-white border border-[#EFECE6] p-3 space-y-2">
-                <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#57544F]">
-                  <Languages className="w-3.5 h-3.5" />
-                  {t(lang, 'language')}
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={lang === 'en'}
-                    onClick={() => onChangeLang('en')}
-                    className={`h-9 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      lang === 'en'
-                        ? 'bg-[#14532D] border-[#14532D] text-white'
-                        : 'bg-[#FAF9F7] border-[#E5E5E0] text-[#44403C]'
-                    }`}
-                  >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={lang === 'hi'}
-                    onClick={() => onChangeLang('hi')}
-                    className={`h-9 rounded-xl border text-xs font-semibold cursor-pointer ${
-                      lang === 'hi'
-                        ? 'bg-[#14532D] border-[#14532D] text-white'
-                        : 'bg-[#FAF9F7] border-[#E5E5E0] text-[#44403C]'
-                    }`}
-                  >
-                    हिन्दी
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Help & Guide */}
@@ -621,7 +719,7 @@ export function MobileMenuDrawer({
           )}
         </div>
 
-        <div className="p-3.5 border-t border-[#EFECE6] bg-white space-y-2 shrink-0">
+        <div className="p-3.5 border-t border-[#EFECE6] bg-white space-y-2.5 shrink-0">
           <button
             type="button"
             onClick={() => runAndClose(onShareApp)}
@@ -630,10 +728,41 @@ export function MobileMenuDrawer({
             <Share2 className="w-4 h-4" />
             {t(lang, 'shareApp')}
           </button>
-          <p className="text-[11px] text-[#78746E] text-center">
-            Made by <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
-            {appVersion ? <span className="ml-1.5 text-[#9C968D]">· {appVersion}</span> : null}
-          </p>
+
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#78746E]">
+            <span className="truncate">
+              By <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
+              {appVersion ? <span className="ml-1 text-[#9C968D]">· {appVersion}</span> : null}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCheckUpdate()}
+              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-[#57544F] hover:text-[#14532D] cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+              {updateStatus === 'checking'
+                ? 'Checking…'
+                : updateStatus === 'latest'
+                  ? 'Up to date'
+                  : updateStatus === 'updated'
+                    ? 'Updating…'
+                    : updateStatus === 'offline'
+                      ? 'Offline'
+                      : t(lang, 'checkForUpdate')}
+            </button>
+          </div>
+
+          {!isViewer && googleUser && onGoogleSignOut && (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={() => void handleSignOutClick()}
+              className="w-full h-9 rounded-xl text-xs font-medium text-[#78746E] hover:text-[#991B1B] hover:bg-[#FEF2F2] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {t(lang, 'signOut')}
+            </button>
+          )}
         </div>
       </aside>
     </div>

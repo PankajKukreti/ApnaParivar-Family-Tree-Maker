@@ -112,7 +112,7 @@ export function SpreadsheetImportModal({
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#D4D3CC] hover:border-[#14532D] text-xs font-semibold text-[#1C1917] flex items-center gap-2 cursor-pointer"
               >
                 <Download className="w-4 h-4 text-[#14532D]" />
-                Download Template (.csv)
+                Download template
               </button>
             </div>
 
@@ -138,7 +138,7 @@ export function SpreadsheetImportModal({
                 className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
-                {fileName ? 'Upload Different File' : 'Upload Spreadsheet (.csv)'}
+                {fileName ? 'Choose another file' : 'Upload spreadsheet'}
               </button>
             </div>
           </div>

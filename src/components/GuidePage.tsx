@@ -6,20 +6,21 @@ interface GuidePageProps {
   onBack: () => void;
 }
 
-/** Plain non-clickable shortcut text (so users never mistake hints for buttons). */
-function ShortcutHint({ text }: { text: string }) {
+/** Non-clickable keyboard shortcut badge so hints never look like buttons. */
+function ShortcutHint({ label, keycap }: { label: string; keycap?: string }) {
   return (
-    <p className="text-[11px] text-[#78746E] leading-snug">
-      Tip: <span className="font-semibold text-[#44403C]">{text}</span>
+    <p className="text-[11px] text-[#78746E] leading-snug flex flex-wrap items-center gap-1.5">
+      {keycap && <span className="keycap">{keycap}</span>}
+      <span>{label}</span>
     </p>
   );
 }
 
 export function GuidePage({ onBack }: GuidePageProps) {
   return (
-    <div className="min-h-screen dot-canvas text-[#1C1917] px-4 sm:px-8 py-6 no-print smooth-500">
+    <div className="min-h-screen dot-canvas text-[#1C1917] px-4 sm:px-8 pt-8 sm:pt-10 pb-10 no-print smooth-500">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 pt-1">
           <button
             type="button"
             onClick={onBack}
@@ -80,7 +81,7 @@ export function GuidePage({ onBack }: GuidePageProps) {
                 <p className="text-xs text-[#66635E] leading-relaxed">
                   Click any person to light up Parents, Grandparents, and Great-Grandparents. Everything updates from their view.
                 </p>
-                <ShortcutHint text="tap any card, or press V on a keyboard" />
+                <ShortcutHint keycap="V" label="or tap any person" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <div className="w-12 h-5 rounded bg-[#FBE082] border border-[#E5BE42]" />
@@ -97,9 +98,9 @@ export function GuidePage({ onBack }: GuidePageProps) {
               <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Move &amp; Zoom</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Drag anywhere on the screen to move around. Pinch or scroll to zoom only the tree, never your browser.
+                  Drag to pan. Pinch or scroll to zoom only the tree.
                 </p>
-                <ShortcutHint text="on a computer, hold Space while dragging" />
+                <ShortcutHint keycap="Space" label="hold & drag on desktop" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-2">
                 <Hand className="w-7 h-7 text-[#14532D]" />
@@ -113,9 +114,9 @@ export function GuidePage({ onBack }: GuidePageProps) {
               <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Find Anyone Fast</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Search by full name, title, nickname, city, or type &ldquo;Late&rdquo; to find elders and jump right to them.
+                  Search by name, nickname, city, or &ldquo;Late&rdquo;.
                 </p>
-                <ShortcutHint text="on a computer, press / to start searching" />
+                <ShortcutHint keycap="/" label="to search on desktop" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex items-center justify-center p-2">
                 <div className="w-full rounded-lg bg-white border border-[#E5E5E0] px-2 py-1.5 flex items-center gap-1.5 text-[10px] text-[#66635E]">
@@ -129,9 +130,9 @@ export function GuidePage({ onBack }: GuidePageProps) {
               <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Add Spouse &amp; Kids</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Turn on Edit Mode to add a 1st or 2nd spouse, add boy/girl mixes in one go, or copy a similar child row.
+                  Turn on Edit Mode to add partners or children in one go.
                 </p>
-                <ShortcutHint text="tap Edit Mode in the toolbar" />
+                <ShortcutHint label="Tap Edit Mode in the toolbar" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <UserPlus className="w-6 h-6 text-[#14532D]" />
@@ -146,9 +147,9 @@ export function GuidePage({ onBack }: GuidePageProps) {
               <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Safe Auto-Save &amp; Undo</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Every change saves right away on this device. Made a mistake? Step back safely with Undo.
+                  Changes save right away on this device.
                 </p>
-                <ShortcutHint text="on a computer, press Ctrl + Z to undo" />
+                <ShortcutHint keycap="Ctrl + Z" label="to undo last step" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <Undo2 className="w-6 h-6 text-[#14532D]" />
@@ -160,9 +161,9 @@ export function GuidePage({ onBack }: GuidePageProps) {
               <div className="space-y-2 flex-1">
                 <h3 className="text-base font-bold text-[#1C1917]">Download Printable PDF</h3>
                 <p className="text-xs text-[#66635E] leading-relaxed">
-                  Download clean A4 PDF pages you can keep, share on WhatsApp, or print for family elders.
+                  Clean watermarked A4 PDFs with optional password lock.
                 </p>
-                <ShortcutHint text="tap Download from the top or bottom bar" />
+                <ShortcutHint label="Tap Download in the bar" />
               </div>
               <div className="w-28 h-24 rounded-xl bg-[#F7F7F5] border border-[#E5E5E0] shrink-0 flex flex-col items-center justify-center gap-1.5">
                 <Printer className="w-6 h-6 text-[#14532D]" />

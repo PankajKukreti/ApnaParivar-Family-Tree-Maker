@@ -53,6 +53,7 @@ interface MobileTreeViewProps {
   onQuickAddChild: (personId: string) => void;
   onStartBlankAdd: () => void;
   onOpenSpreadsheet: () => void;
+  onOpenMenu?: () => void;
 }
 
 const THREAD_LINE_COLORS = [
@@ -97,6 +98,7 @@ export function MobileTreeView({
   onQuickAddChild,
   onStartBlankAdd,
   onOpenSpreadsheet,
+  onOpenMenu,
 }: MobileTreeViewProps) {
   const hasValidMe = Boolean(pinnedMeId && data.people[pinnedMeId]);
   const [activeGenFilter, setActiveGenFilter] = useState<number | 'all' | 'line' | 'me'>(() =>
@@ -117,6 +119,8 @@ export function MobileTreeView({
   const sentinelRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number; skip: boolean } | null>(null);
   const prevPinnedRef = useRef<string | null>(pinnedMeId);
+  const preserveVisibleCountRef = useRef(false);
+  const pendingScrollIdRef = useRef<string | null>(null);
 
   const peopleList = useMemo(() => Object.values(data.people), [data.people]);
 
@@ -161,12 +165,17 @@ export function MobileTreeView({
   }, [activeGenFilter, selection.selectedId, hasValidMe]);
 
   // Smoothly scroll active chip into center view when swiping or tapping
+  // Keep expanded visibleCount when switching tabs for a search jump!
   useEffect(() => {
     const activeChip = chipRefs.current[String(activeGenFilter)];
     if (activeChip) {
       activeChip.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
-    setVisibleCount(INITIAL_BATCH);
+    if (preserveVisibleCountRef.current) {
+      preserveVisibleCountRef.current = false;
+    } else {
+      setVisibleCount(INITIAL_BATCH);
+    }
   }, [activeGenFilter]);
 
   // Progressive batch loading while scrolling (faster first paint + less battery)
@@ -192,15 +201,25 @@ export function MobileTreeView({
     const pid = scrollToPersonRequest.personId;
     if (!data.people[pid]) return;
 
-    // Make sure person is visible (expand filter if needed & show all items)
-    if (activeGenFilter === 'me' && !myLineIds.has(pid)) {
-      setActiveGenFilter('all');
-    } else if (activeGenFilter === 'line' && !selection.highlightedPersonIds.has(pid)) {
-      setActiveGenFilter('all');
-    } else if (typeof activeGenFilter === 'number' && (generations[pid] ?? 1) !== activeGenFilter) {
-      setActiveGenFilter('all');
-    }
+    // Make sure person is rendered on the current tab (My line only renders direct family + roots)
+    const needsTabSwitch =
+      (activeGenFilter === 'me' && !myLineIds.has(pid)) ||
+      (activeGenFilter === 'line' && !selection.highlightedPersonIds.has(pid)) ||
+      (typeof activeGenFilter === 'number' && (generations[pid] ?? 1) !== activeGenFilter);
+
+    // Ensure every card is expanded so search never stops at "Show more family members"
     setVisibleCount(peopleList.length + 10);
+    if (needsTabSwitch) {
+      preserveVisibleCountRef.current = true;
+      setActiveGenFilter('all');
+    } else if (activeGenFilter === 'me') {
+      // Even if person is in myLineIds (e.g., sibling/spouse of ancestor), switch to Everyone if card isn't mounted
+      const mountedOnMe = Boolean(cardRefs.current[pid]);
+      if (!mountedOnMe) {
+        preserveVisibleCountRef.current = true;
+        setActiveGenFilter('all');
+      }
+    }
 
     // Uncollapse ancestors if needed
     setCollapsedIds((prev) => {
@@ -208,13 +227,28 @@ export function MobileTreeView({
       return new Set();
     });
 
-    const timer = window.setTimeout(() => {
-      const node = cardRefs.current[pid];
+    pendingScrollIdRef.current = pid;
+    let attempts = 0;
+    let timerId: number | null = null;
+    const tryScroll = () => {
+      const targetId = pendingScrollIdRef.current;
+      if (!targetId) return;
+      const node = cardRefs.current[targetId];
       if (node) {
+        pendingScrollIdRef.current = null;
         node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
       }
-    }, 80);
-    return () => window.clearTimeout(timer);
+      if (attempts++ < 10) {
+        timerId = window.setTimeout(tryScroll, 60);
+      } else {
+        pendingScrollIdRef.current = null;
+      }
+    };
+    timerId = window.setTimeout(tryScroll, 60);
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToPersonRequest?.nonce]);
 
@@ -279,6 +313,11 @@ export function MobileTreeView({
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     if (Math.abs(dx) <= 55 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    // Edge swipe-right opens the ☰ Menu naturally
+    if (dx > 60 && start.x <= 28 && onOpenMenu) {
+      onOpenMenu();
+      return;
+    }
     const idx = filterOrder.indexOf(activeGenFilter);
     if (idx === -1) return;
     if (dx < 0 && idx < filterOrder.length - 1) {
@@ -681,7 +720,7 @@ export function MobileTreeView({
               onClick={onOpenSpreadsheet}
               className="w-full min-h-[44px] rounded-xl border border-[#D4D4CE] bg-white text-xs font-semibold text-[#1C1917] cursor-pointer"
             >
-              Import Spreadsheet (.csv)
+              Import spreadsheet
             </button>
           </div>
         </div>
@@ -743,6 +782,9 @@ export function MobileTreeView({
           ) : (
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[#14532D] leading-none mb-0.5">
+                  ApnaParivar
+                </p>
                 <h1 className="font-display text-[22px] font-semibold text-[#1C1917] leading-tight truncate">
                   {data.treeTitle || 'Family Tree'}
                 </h1>

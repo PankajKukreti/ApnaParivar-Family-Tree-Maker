@@ -47,6 +47,13 @@ interface TreeCanvasProps {
   onChangePreparedFor?: (text: string) => void;
   /** View-only share page: no Help button */
   hideHelp?: boolean;
+  /** Optional "This is me" pin id for smart initial zoom focus on big trees */
+  pinnedMeId?: string | null;
+  /** Quick With photos / Names only toggle shown next to zoom pill */
+  namesOnly?: boolean;
+  onToggleNamesOnly?: (namesOnly: boolean) => void;
+  /** Gentle transition pulse when switching card layout */
+  isRelayouting?: boolean;
 }
 
 const MIN_ZOOM = 0.05;
@@ -76,6 +83,10 @@ export function TreeCanvas({
   preparedFor,
   onChangePreparedFor,
   hideHelp,
+  pinnedMeId,
+  namesOnly,
+  onToggleNamesOnly,
+  isRelayouting,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(0.88);
@@ -146,7 +157,7 @@ export function TreeCanvas({
     [clampPan]
   );
 
-  const fitTree = useCallback(() => {
+  const fitAllTree = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const vw = vp.clientWidth;
@@ -158,13 +169,45 @@ export function TreeCanvas({
     const scaleY = usableH / Math.max(layout.height, 1);
     const nextZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(scaleX, scaleY)));
     const nextX = Math.max(16, (vw - layout.width * nextZoom) / 2);
-    const nextY = 64; // just under the top bar — no empty band above the tree
+    const nextY = 64;
     const clamped = clampPan(nextX, nextY, nextZoom);
     homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: nextZoom };
     setZoom(nextZoom);
     setPan(clamped);
     onOffCenterChange?.(false);
   }, [layout.width, layout.height, clampPan, onOffCenterChange]);
+
+  const fitTree = useCallback(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const vw = vp.clientWidth;
+    const vh = vp.clientHeight;
+    if (vw === 0 || vh === 0) return;
+
+    const usableH = Math.max(vh - 168, 220);
+    const scaleX = (vw - 96) / Math.max(layout.width, 1);
+    const scaleY = usableH / Math.max(layout.height, 1);
+    const fullFitZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(scaleX, scaleY)));
+    const readableMin = namesOnly ? 0.55 : 0.65;
+
+    // On large trees, never open as unreadable 10% dots — open centered on "Me" or top root at readable zoom
+    if (fullFitZoom < readableMin && Object.keys(layout.positions).length > 18) {
+      const targetPos = (pinnedMeId && layout.positions[pinnedMeId]) || null;
+      const z = readableMin;
+      const focusX = targetPos ? targetPos.x + CARD_WIDTH / 2 : layout.rootCenterX;
+      const focusY = targetPos ? targetPos.y + CARD_HEIGHT / 2 : layout.rootTopY + CARD_HEIGHT * 1.4;
+      const nextX = vw / 2 - focusX * z;
+      const nextY = targetPos ? vh / 2 - focusY * z : 76 - Math.max(0, layout.rootTopY - 40) * z;
+      const clamped = clampPan(nextX, nextY, z);
+      homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: z };
+      setZoom(z);
+      setPan(clamped);
+      onOffCenterChange?.(false);
+      return;
+    }
+
+    fitAllTree();
+  }, [layout.width, layout.height, layout.positions, layout.rootCenterX, layout.rootTopY, namesOnly, pinnedMeId, clampPan, onOffCenterChange, fitAllTree]);
 
   // Let parent know whenever user zooms or pans noticeably away from the centered home view
   useEffect(() => {
@@ -421,15 +464,16 @@ export function TreeCanvas({
           height: `${layout.height}px`,
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
           transformOrigin: '0 0',
-          transition: isDragging || isWheeling ? 'none' : 'transform 320ms ease-out',
+          opacity: isRelayouting ? 0.35 : 1,
+          transition: isDragging || isWheeling ? 'opacity 220ms ease-in-out' : 'transform 320ms ease-out, opacity 260ms ease-in-out',
         }}
         className="relative"
       >
-        {/* Editable Family Name Prefix Ribbon ("Family Tree" stays fixed as suffix!) */}
+        {/* Compact Family Name anchor directly above the root generation */}
         <div
           style={{
             left: `${layout.rootCenterX - 240}px`,
-            top: `${Math.max(24, layout.rootTopY - (data.treeSubtitle || isEditMode ? 104 : 76))}px`,
+            top: `${Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56))}px`,
             width: '480px',
           }}
           className="absolute z-10 flex flex-col items-center"
@@ -444,6 +488,7 @@ export function TreeCanvas({
                 maxLength={32}
                 placeholder="Family surname"
                 aria-label="Family name prefix"
+                enterKeyHint="done"
                 onChange={(e) => setPrefixDraft(e.target.value)}
                 onBlur={() => {
                   setEditingTitle(false);
@@ -459,9 +504,9 @@ export function TreeCanvas({
                     setPrefixDraft(extractTreePrefix(data.treeTitle));
                   }
                 }}
-                className="w-36 font-display text-xl font-semibold text-right bg-transparent text-[#1C1917] focus:outline-none"
+                className="w-36 font-display text-lg font-semibold text-right bg-transparent text-[#1C1917] focus:outline-none"
               />
-              <span className="font-display text-xl font-semibold text-[#66635E] whitespace-nowrap select-none">
+              <span className="font-display text-lg font-semibold text-[#66635E] whitespace-nowrap select-none">
                 Family Tree
               </span>
             </div>
@@ -472,10 +517,10 @@ export function TreeCanvas({
                 if (isEditMode) setEditingTitle(true);
               }}
               title={isEditMode ? 'Click to add your surname before Family Tree' : undefined}
-              className={`font-display text-2xl font-semibold text-[#1C1917] px-5 py-1.5 rounded-xl bg-white/90 border shadow-xs whitespace-nowrap ${
+              className={`font-display text-xl font-semibold text-[#1C1917] px-4 py-1 rounded-xl whitespace-nowrap transition-colors ${
                 isEditMode
-                  ? 'border-dashed border-[#14532D]/50 hover:border-[#14532D] cursor-text'
-                  : 'border-[#E5E5E0] cursor-default'
+                  ? 'bg-white/95 border border-dashed border-[#14532D]/50 hover:border-[#14532D] cursor-text shadow-xs'
+                  : 'bg-transparent border border-transparent cursor-default'
               }`}
             >
               {data.treeTitle || 'Family Tree'}
@@ -488,16 +533,17 @@ export function TreeCanvas({
               defaultValue={data.treeSubtitle || ''}
               key={data.treeSubtitle || ''}
               maxLength={120}
+              enterKeyHint="done"
               placeholder="Add a line under the title (optional)"
               aria-label="Line under the title"
               onBlur={(e) => onRenameSubtitle(e.target.value.trim())}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
               }}
-              className="mt-1.5 w-[440px] text-center text-[12px] text-[#57534E] bg-white/80 border border-dashed border-[#14532D]/40 rounded-lg px-2 py-1 focus:outline-none focus:border-[#14532D]"
+              className="mt-1 w-[400px] text-center text-[12px] text-[#57534E] bg-white/85 border border-dashed border-[#14532D]/40 rounded-lg px-2 py-1 focus:outline-none focus:border-[#14532D]"
             />
           ) : data.treeSubtitle ? (
-            <p className="mt-1.5 text-center text-[12px] font-medium text-[#57534E]">{data.treeSubtitle}</p>
+            <p className="mt-0.5 text-center text-[12px] font-medium text-[#66635E]">{data.treeSubtitle}</p>
           ) : null}
         </div>
 
@@ -529,7 +575,7 @@ export function TreeCanvas({
           );
         })}
 
-        {/* Grouped soft Couple Capsules (matching reference!) */}
+        {/* Subtle borderless Couple Grouping tint (zero double-nested box clutter!) */}
         {layout.capsules.map((cap) => {
           const anyHighlighted = cap.memberIds.some((id) =>
             selection.highlightedPersonIds.has(id)
@@ -543,118 +589,154 @@ export function TreeCanvas({
                 width: `${cap.width}px`,
                 height: `${cap.height}px`,
                 backgroundColor: cap.bgColor,
-                opacity: hasSelection && !anyHighlighted ? 0.22 : 1,
+                opacity: hasSelection && !anyHighlighted ? 0.14 : 0.48,
               }}
-              className="absolute rounded-[26px] border border-black/[0.06] pointer-events-none smooth-500 z-[2]"
+              className="absolute rounded-[22px] pointer-events-none smooth-500 z-[2]"
             />
           );
         })}
 
-        {/* SVG Rounded-Corner Connectors with Delicate Downward Arrowheads (`⌄`) */}
+        {/* SVG Rounded-Corner Connectors — strictly 2-pass so active green lines ALWAYS sit above grey lines */}
         <svg
           width={layout.width}
           height={layout.height}
           className="absolute inset-0 pointer-events-none overflow-visible z-[3]"
           aria-hidden="true"
         >
-          {layout.connectors.map((c) => {
-            const pathD = c.points
-              ? c.points.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px} ${py}`).join(' ')
-              : buildRoundedArrowPath(c.fromX, c.fromY, c.toX, c.toY);
-            const active =
-              hasSelection &&
-              selection.highlightedUnionIds.has(c.unionId) &&
-              selection.highlightedPersonIds.has(c.childId);
-            const faded = hasSelection && !active;
-            const arrowColor = active ? '#14532D' : faded ? '#E4E1DB' : '#57534E';
-            const arrowY = c.toY;
-            // Arrow points down into the chip, or right when the line enters from the side (wrapped rows)
-            const arrowD = c.points
-              ? `M ${c.toX - 6} ${arrowY - 5} L ${c.toX} ${arrowY} L ${c.toX - 6} ${arrowY + 5}`
-              : `M ${c.toX - 5} ${arrowY - 6} L ${c.toX} ${arrowY} L ${c.toX + 5} ${arrowY - 6}`;
-            return (
-              <g
-                key={`${c.unionId}_${c.childId}`}
-                style={{ opacity: hasSelection ? 1 : 0.72 }}
-                className="smooth-650"
-              >
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke={arrowColor}
-                  strokeWidth={active ? 2.4 : 1.65}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={active ? 'connector-active smooth-650' : 'smooth-650'}
-                />
-                <path
-                  d={arrowD}
-                  fill="none"
-                  stroke={arrowColor}
-                  strokeWidth={active ? 2.2 : 1.6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="smooth-650"
-                />
-              </g>
-            );
-          })}
-
-          {/* Marriage bridge inside couple capsule (current) OR separate thin dashed line (previous) */}
-          {layout.bridges.map((b) => {
-            const isHorizontal = Math.abs(b.x2 - b.x1) > 4;
-            if (!isHorizontal) return null;
-            const active = hasSelection && selection.highlightedUnionIds.has(b.unionId);
-            const isPrev = Boolean(b.isPrevious);
-            return (
-              <g
-                key={`bridge_${b.unionId}`}
-                style={{ opacity: hasSelection ? (active ? 1 : 0.22) : isPrev ? 0.65 : 0.88 }}
-                className="smooth-500"
-              >
-                <line
-                  x1={b.x1}
-                  y1={b.y1}
-                  x2={b.x2}
-                  y2={b.y2}
-                  stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#78716C'}
-                  strokeWidth={active ? 2 : isPrev ? 1.2 : 1.45}
-                  strokeDasharray={isPrev ? '4 4' : undefined}
-                />
-                <circle
-                  cx={b.midX}
-                  cy={b.midY}
-                  r={COMPACT_CARDS ? 6.5 : isPrev ? 8.5 : 10}
-                  fill="#FFFFFF"
-                  stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#A8A29E'}
-                  strokeWidth="1.2"
-                  strokeDasharray={isPrev ? '2.5 2' : undefined}
-                />
-                <text
-                  x={b.midX}
-                  y={b.midY + (COMPACT_CARDS ? 3 : 3.5)}
-                  textAnchor="middle"
-                  fontSize={COMPACT_CARDS ? '9' : isPrev ? '10.5' : '12'}
-                  fontWeight="600"
-                  fill={active ? '#14532D' : isPrev ? '#78716C' : '#57534E'}
+          {(() => {
+            const inactiveConnectors: typeof layout.connectors = [];
+            const activeConnectors: typeof layout.connectors = [];
+            for (const c of layout.connectors) {
+              const active =
+                hasSelection &&
+                selection.highlightedUnionIds.has(c.unionId) &&
+                selection.highlightedPersonIds.has(c.childId);
+              if (active) activeConnectors.push(c);
+              else inactiveConnectors.push(c);
+            }
+            const renderConnector = (c: (typeof layout.connectors)[number], active: boolean) => {
+              const pathD = c.points
+                ? c.points.map(([px, py], i) => `${i === 0 ? 'M' : 'L'} ${px} ${py}`).join(' ')
+                : buildRoundedArrowPath(c.fromX, c.fromY, c.toX, c.toY);
+              const faded = hasSelection && !active;
+              const arrowColor = active ? '#14532D' : faded ? '#E2DFD9' : '#78716C';
+              const arrowY = c.toY;
+              const arrowD = c.points
+                ? `M ${c.toX - 6} ${arrowY - 5} L ${c.toX} ${arrowY} L ${c.toX - 6} ${arrowY + 5}`
+                : `M ${c.toX - 5} ${arrowY - 6} L ${c.toX} ${arrowY} L ${c.toX + 5} ${arrowY - 6}`;
+              return (
+                <g
+                  key={`${c.unionId}_${c.childId}`}
+                  style={{ opacity: active ? 1 : hasSelection ? 0.65 : 0.78 }}
+                  className="smooth-500"
                 >
-                  +
-                </text>
-                {b.showOrderLabel && (
+                  {active && (
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke="#F7F7F5"
+                      strokeWidth={5.2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={arrowColor}
+                    strokeWidth={active ? 2.5 : 1.55}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={active ? 'connector-active smooth-500' : 'smooth-500'}
+                  />
+                  <path
+                    d={arrowD}
+                    fill="none"
+                    stroke={arrowColor}
+                    strokeWidth={active ? 2.3 : 1.55}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="smooth-500"
+                  />
+                </g>
+              );
+            };
+            return (
+              <>
+                {inactiveConnectors.map((c) => renderConnector(c, false))}
+                {activeConnectors.map((c) => renderConnector(c, true))}
+              </>
+            );
+          })()}
+
+          {/* Marriage bridges — also 2-pass so active green bridges sit above inactive ones */}
+          {(() => {
+            const inactiveBridges: typeof layout.bridges = [];
+            const activeBridges: typeof layout.bridges = [];
+            for (const b of layout.bridges) {
+              if (Math.abs(b.x2 - b.x1) <= 4) continue;
+              const active = hasSelection && selection.highlightedUnionIds.has(b.unionId);
+              if (active) activeBridges.push(b);
+              else inactiveBridges.push(b);
+            }
+            const renderBridge = (b: (typeof layout.bridges)[number], active: boolean) => {
+              const isPrev = Boolean(b.isPrevious);
+              return (
+                <g
+                  key={`bridge_${b.unionId}`}
+                  style={{ opacity: hasSelection ? (active ? 1 : 0.24) : isPrev ? 0.65 : 0.9 }}
+                  className="smooth-500"
+                >
+                  <line
+                    x1={b.x1}
+                    y1={b.y1}
+                    x2={b.x2}
+                    y2={b.y2}
+                    stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#78716C'}
+                    strokeWidth={active ? 2.2 : isPrev ? 1.2 : 1.45}
+                    strokeDasharray={isPrev ? '4 4' : undefined}
+                  />
+                  <circle
+                    cx={b.midX}
+                    cy={b.midY}
+                    r={COMPACT_CARDS ? 6.5 : isPrev ? 8.5 : 10}
+                    fill="#FFFFFF"
+                    stroke={active ? '#14532D' : isPrev ? '#9CA3AF' : '#A8A29E'}
+                    strokeWidth={active ? '1.6' : '1.2'}
+                    strokeDasharray={isPrev ? '2.5 2' : undefined}
+                  />
                   <text
                     x={b.midX}
-                    y={COMPACT_CARDS ? b.midY - CARD_HEIGHT * 0.42 - 4 : b.midY - (isPrev ? 13 : 15)}
+                    y={b.midY + (COMPACT_CARDS ? 3 : 3.5)}
                     textAnchor="middle"
-                    fontSize="9.5"
+                    fontSize={COMPACT_CARDS ? '9' : isPrev ? '10.5' : '12'}
                     fontWeight="600"
-                    fill={isPrev ? '#78716C' : '#44403C'}
+                    fill={active ? '#14532D' : isPrev ? '#78716C' : '#57534E'}
                   >
-                    {isPrev ? 'Prev' : b.order === 1 ? '1st' : '2nd'}
+                    +
                   </text>
-                )}
-              </g>
+                  {b.showOrderLabel && (
+                    <text
+                      x={b.midX}
+                      y={COMPACT_CARDS ? b.midY - CARD_HEIGHT * 0.42 - 4 : b.midY - (isPrev ? 13 : 15)}
+                      textAnchor="middle"
+                      fontSize="9.5"
+                      fontWeight="600"
+                      fill={isPrev ? '#78716C' : '#44403C'}
+                    >
+                      {isPrev ? 'Prev' : b.order === 1 ? '1st' : '2nd'}
+                    </text>
+                  )}
+                </g>
+              );
+            };
+            return (
+              <>
+                {inactiveBridges.map((b) => renderBridge(b, false))}
+                {activeBridges.map((b) => renderBridge(b, true))}
+              </>
             );
-          })}
+          })()}
         </svg>
 
         {/* Member Cards */}
@@ -731,45 +813,53 @@ export function TreeCanvas({
         )}
       </div>
 
-      {/* Bottom-right compact zoom pill (− | % | +) + ? Guide button (44px symmetry!) */}
-        {/* "Chart prepared for" — fixed at the bottom right, just above the zoom bar; editable in Edit Mode */}
-      {(preparedFor || (isEditMode && onChangePreparedFor)) && (
+      {/* "Chart prepared for" — compact editable box in Edit Mode only (never overlaps cards while browsing!) */}
+      {(isEditMode && onChangePreparedFor) ? (
         <div
-          className="fixed bottom-[68px] right-4 z-30 w-[300px] no-print"
+          className="fixed bottom-[68px] right-4 z-30 w-[260px] no-print"
           onClick={(e) => e.stopPropagation()}
-          onPointerDown={(e) => isEditMode && e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          {isEditMode && onChangePreparedFor ? (
-            <textarea
-              rows={3}
-              defaultValue={preparedFor || ''}
-              key={preparedFor || ''}
-              maxLength={400}
-              aria-label="Chart prepared for"
-              placeholder={'Chart prepared for: Name\nAddress\nPhone · Email'}
-              onBlur={(e) => onChangePreparedFor(e.target.value)}
-              className="w-full rounded-xl border border-dashed border-[#14532D]/45 bg-white/90 px-3 py-2 text-[11px] leading-snug text-right text-[#44403C] resize-none focus:outline-none focus:border-[#14532D]"
-            />
-          ) : (
-            <div className="floating-pill rounded-xl px-3 py-2 text-right text-[11px] leading-snug text-[#57534E]">
-              {preparedFor!
-                .split(/\r?\n/)
-                .filter((l) => l.trim())
-                .slice(0, 4)
-                .map((l, i) => (
-                  <p key={i} className={i === 0 ? 'font-semibold text-[#1C1917]' : ''}>
-                    {l}
-                  </p>
-                ))}
-            </div>
-          )}
+          <textarea
+            rows={2}
+            defaultValue={preparedFor || ''}
+            key={preparedFor || ''}
+            maxLength={400}
+            aria-label="Chart prepared for"
+            placeholder="Chart prepared for (prints in PDF footer)"
+            onBlur={(e) => onChangePreparedFor(e.target.value)}
+            className="w-full rounded-xl border border-dashed border-[#14532D]/45 bg-white/95 px-3 py-2 text-[11px] leading-snug text-right text-[#44403C] resize-none shadow-xs focus:outline-none focus:border-[#14532D]"
+          />
         </div>
-      )}
+      ) : null}
 
       <div
         className="fixed bottom-4 right-4 z-30 flex items-center gap-2 no-print"
         onClick={(e) => e.stopPropagation()}
       >
+        {onToggleNamesOnly && (
+          <div className="floating-pill h-11 rounded-full p-1 hidden sm:flex items-center gap-0.5" role="group" aria-label="Card display style">
+            <button
+              type="button"
+              onClick={() => onToggleNamesOnly(false)}
+              className={`h-9 px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                !namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#57534E] hover:bg-[#F4F0E8]'
+              }`}
+            >
+              With photos
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleNamesOnly(true)}
+              className={`h-9 px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
+                namesOnly ? 'bg-[#1C1917] text-white' : 'text-[#57534E] hover:bg-[#F4F0E8]'
+              }`}
+            >
+              Names only
+            </button>
+          </div>
+        )}
+
         <div className="floating-pill h-11 rounded-full px-1 flex items-center">
           <button
             type="button"
@@ -787,7 +877,7 @@ export function TreeCanvas({
           </button>
           <button
             type="button"
-            onClick={fitTree}
+            onClick={fitAllTree}
             title="Fit whole tree on screen"
             className="px-2 h-9 rounded-full text-xs font-medium text-[#44403C] hover:bg-[#F4F0E8] tabular-nums cursor-pointer"
           >

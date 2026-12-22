@@ -1388,54 +1388,46 @@ export function PrintPreviewModal({
   return (
     <ModalFrame title={`${title} — A4 PDF`} maxWidthClass="max-w-4xl" onClose={onClose}>
       <div className="space-y-3.5">
-        {/* Top controls: stacked vertically on phones, clean single row on desktop */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 pb-3 border-b border-[#E5E5E0]">
-          <div className="grid grid-cols-2 md:flex md:items-center gap-2">
-            <button type="button" onClick={() => setScope('full')} className={chip(scope === 'full')}>
-              Full Tree
-            </button>
-            {selection.selectedId && (
-              <button type="button" onClick={() => setScope('direct')} className={chip(scope === 'direct')}>
-                Only This Line
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void handleDownload()}
-            disabled={!built || savingPdf}
-            className="w-full md:w-auto min-h-[44px] px-6 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            {savingPdf ? 'Preparing PDF…' : 'Download PDF'}
+        {/* Step 1: Scope selector */}
+        <div className="grid grid-cols-2 md:flex md:items-center gap-2 pb-2.5 border-b border-[#EFECE6]">
+          <button type="button" onClick={() => setScope('full')} className={chip(scope === 'full')}>
+            Full Tree
           </button>
+          {selection.selectedId && (
+            <button type="button" onClick={() => setScope('direct')} className={chip(scope === 'direct')}>
+              Only This Line
+            </button>
+          )}
         </div>
 
-        {/* Owner PDF password: strictly top-to-bottom full width on mobile */}
+        {/* Step 2: Optional PDF password ABOVE Download PDF — gently highlighted so users spot it before downloading! */}
         {fixedPdfPassword === null ? (
-          <div className="rounded-2xl bg-[#F7F7F4] border border-[#E5E5E0] p-3.5 space-y-2.5">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#1C1917]">
-              <KeyRound className="w-3.5 h-3.5 text-[#14532D]" />
-              PDF password (optional)
+          <div className="rounded-2xl bg-[#FFFDF5] border border-[#E5C97B] p-3.5 space-y-2.5 shadow-2xs">
+            <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1C1917]">
+              <span className="inline-flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[#92400E]" />
+                Lock PDF with a password (optional)
+              </span>
+              <span className="text-[10.5px] font-medium text-[#92400E]">Watermarked A4</span>
             </label>
             <div className="flex flex-col md:flex-row gap-2">
               <input
                 type="text"
+                enterKeyHint="done"
                 value={pdfPassword}
                 onChange={(e) => {
                   setPdfPassword(e.target.value);
                   setCopiedPw(false);
                 }}
-                placeholder="Leave blank or generate a password"
+                placeholder="Optional — leave blank to download without a lock"
                 autoComplete="off"
-                className="w-full md:flex-1 min-h-[42px] px-3 rounded-xl border border-[#D4D4CE] bg-white text-sm text-[#1C1917] focus:outline-none focus:border-[#14532D]"
+                className="w-full md:flex-1 min-h-[42px] px-3 rounded-xl border border-[#D4C79D] bg-white text-sm text-[#1C1917] focus:outline-none focus:border-[#14532D]"
               />
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={handleGeneratePw}
-                  className="flex-1 md:flex-none min-h-[42px] px-4 rounded-xl border border-[#D4D4CE] bg-white hover:bg-[#F4F0E8] text-xs font-semibold text-[#1C1917] cursor-pointer"
+                  className="flex-1 md:flex-none min-h-[42px] px-4 rounded-xl border border-[#D4C79D] bg-white hover:bg-[#FAF5E6] text-xs font-semibold text-[#1C1917] cursor-pointer"
                 >
                   Generate
                 </button>
@@ -1451,8 +1443,8 @@ export function PrintPreviewModal({
                 )}
               </div>
             </div>
-            <p className="text-[11px] text-[#66635E]">
-              Printing is allowed with the watermark. Editing and copying stay locked.
+            <p className="text-[11px] text-[#786B49]">
+              Everyone can download with watermark. Leave blank or set a password to lock opening.
             </p>
           </div>
         ) : (
@@ -1461,22 +1453,16 @@ export function PrintPreviewModal({
           </p>
         )}
 
-        {/* Editable "Chart prepared for" right before generating the PDF (works on mobile & desktop!) */}
-        {onChangePreparedFor && (
-          <div className="rounded-2xl bg-[#F7F7F4] border border-[#E5E5E0] p-3.5 space-y-1.5">
-            <label htmlFor="pdf-prepared-for" className="block text-xs font-semibold text-[#1C1917]">
-              Chart prepared for (optional PDF footer)
-            </label>
-            <textarea
-              id="pdf-prepared-for"
-              rows={2}
-              value={preparedFor}
-              onChange={(e) => onChangePreparedFor(e.target.value)}
-              placeholder={'Name\nCity · Phone · Email'}
-              className="w-full px-3 py-2 rounded-xl border border-[#D4D4CE] bg-white text-xs text-[#1C1917] resize-none focus:outline-none focus:border-[#14532D]"
-            />
-          </div>
-        )}
+        {/* Step 3: Download PDF (always open to everyone with watermark!) */}
+        <button
+          type="button"
+          onClick={() => void handleDownload()}
+          disabled={!built || savingPdf}
+          className="w-full min-h-[46px] px-6 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+        >
+          <Download className="w-4 h-4" />
+          {savingPdf ? 'Preparing PDF…' : 'Download PDF'}
+        </button>
 
         <p className="text-[11px] text-[#66635E]">
           {built

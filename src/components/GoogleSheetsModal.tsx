@@ -25,6 +25,8 @@ import {
   saveSheetLink,
   saveTreeToSheetTab,
 } from '../utils/googleSheets';
+import { formatGoogleAuthError, signInWithGoogleRedirect } from '../utils/googleAuth';
+import { copyToClipboard } from '../utils/storage';
 
 interface GoogleSheetsModalProps {
   user: User | null;
@@ -32,7 +34,7 @@ interface GoogleSheetsModalProps {
   currentTree: FamilyTreeData;
   highlightSignIn?: boolean;
   onSignIn: () => Promise<string | null>;
-  onSignOut?: () => Promise<void>;
+  onSignOut?: () => void | Promise<void>;
   onTokenExpired: () => void;
   onLoadTree: (nextTree: FamilyTreeData, tabName: string, notes: string[]) => void;
   onSavedToSheet?: (tabName: string, updatedAt: string) => void;
@@ -63,6 +65,8 @@ export function GoogleSheetsModal({
     tabName: string;
     remoteUpdatedAt: string | null;
   } | null>(null);
+  const [authHint, setAuthHint] = useState<{ suggestRedirect: boolean; suggestBrowserCopy: boolean } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const initSpreadsheet = async (token: string) => {
     setBusy(true);
@@ -115,17 +119,39 @@ export function GoogleSheetsModal({
   const handleConnectClick = async () => {
     setBusy(true);
     setError(null);
+    setAuthHint(null);
     try {
       const token = await onSignIn();
       if (token) await initSpreadsheet(token);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Sign-in was cancelled. Please allow pop-ups and try again.'
-      );
+      const formatted = formatGoogleAuthError(err);
+      setError(formatted.message);
+      setAuthHint({
+        suggestRedirect: formatted.suggestRedirect,
+        suggestBrowserCopy: formatted.suggestBrowserCopy,
+      });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleRedirectConnect = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const formatted = formatGoogleAuthError(err);
+      setError(formatted.message);
+      setBusy(false);
+    }
+  };
+
+  const handleCopyBrowserLink = async () => {
+    const ok = await copyToClipboard(window.location.href);
+    if (ok) {
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
     }
   };
 
@@ -266,14 +292,38 @@ export function GoogleSheetsModal({
             <div className="text-center space-y-4 py-3">
               <p className="text-sm text-[#44403C] leading-relaxed">
                 {user
-                  ? 'Reconnect Google to open your saved family sheet.'
+                  ? `Signed in as ${user.email || 'Google user'} · Tap below to reconnect Google Sheets.`
                   : 'Sign in with Google to open or back up your family tree.'}
               </p>
 
               {error && (
-                <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] flex items-start gap-2 text-left">
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
+                <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B] space-y-2 text-left">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{error}</span>
+                  </div>
+                  {(authHint?.suggestRedirect || authHint?.suggestBrowserCopy) && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {authHint.suggestRedirect && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRedirectConnect()}
+                          className="h-8 px-3 rounded-lg bg-[#14532D] text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Try full-page sign-in
+                        </button>
+                      )}
+                      {authHint.suggestBrowserCopy && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyBrowserLink()}
+                          className="h-8 px-3 rounded-lg bg-white border border-[#D4D4CE] text-[11px] font-medium text-[#1C1917] cursor-pointer"
+                        >
+                          {copiedLink ? 'Copied!' : 'Copy link for browser'}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -295,7 +345,7 @@ export function GoogleSheetsModal({
                     <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
                   </svg>
                 )}
-                <span>{user ? 'Reconnect Google' : 'Sign in with Google'}</span>
+                <span>{user ? 'Reconnect Google Sheets' : 'Sign in with Google'}</span>
               </button>
             </div>
           ) : loadingTabName ? (
@@ -328,43 +378,47 @@ export function GoogleSheetsModal({
 
               {meta && (
                 <>
-                  <ul className="space-y-2.5">
-                    {meta.tabs.map((tab) => {
-                      const isActive = tab.title === activeTab;
-                      return (
-                        <li
-                          key={tab.sheetId}
-                          className={`rounded-2xl border p-4 space-y-3 ${
-                            isActive ? 'bg-[#F4F7F5] border-[#14532D]/25' : 'bg-white border-[#E5E5E0]'
-                          }`}
+                  {/* Clean dropdown selector + ONE primary Open button */}
+                  <div className="space-y-3">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-[#57544F]">Choose a saved tree</span>
+                      <div className="flex gap-2">
+                        <select
+                          value={activeTab}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setActiveTab(next);
+                            saveSheetLink(meta.spreadsheetId, next);
+                          }}
+                          className="flex-1 min-h-[44px] px-3 rounded-xl border border-[#D4D4CE] bg-white text-sm font-medium text-[#1C1917] focus:outline-none focus:border-[#14532D]"
                         >
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="font-display text-[17px] font-semibold text-[#1C1917] truncate">
+                          {meta.tabs.map((tab) => (
+                            <option key={tab.sheetId} value={tab.title}>
                               {tab.title}
-                            </p>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleOpenTab(tab.title)}
-                              className="min-h-[42px] px-6 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold shrink-0 cursor-pointer disabled:opacity-50"
-                            >
-                              Open
-                            </button>
-                          </div>
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busy || !activeTab}
+                          onClick={() => void handleOpenTab(activeTab)}
+                          className="min-h-[44px] px-6 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                        >
+                          Open
+                        </button>
+                      </div>
+                    </label>
 
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void requestSaveToTab(tab.title)}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57544F] hover:text-[#14532D] cursor-pointer"
-                          >
-                            <UploadCloud className="w-3.5 h-3.5" />
-                            Save current tree here
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                    <button
+                      type="button"
+                      disabled={busy || !activeTab}
+                      onClick={() => void requestSaveToTab(activeTab)}
+                      className="w-full min-h-[42px] px-4 rounded-xl border border-[#D4D4CE] bg-[#FAF9F7] hover:bg-[#F1EFE9] text-xs font-semibold text-[#1C1917] inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <UploadCloud className="w-4 h-4 text-[#14532D]" />
+                      Save backup to “{activeTab || 'sheet'}”
+                    </button>
+                  </div>
 
                   {confirmSaveTab && (
                     <div className="p-3.5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] space-y-2">
@@ -399,9 +453,13 @@ export function GoogleSheetsModal({
                     <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-2xl bg-[#F7F7F4] border border-[#E5E5E0]">
                       <input
                         type="text"
+                        enterKeyHint="done"
                         value={newTabName}
                         onChange={(e) => setNewTabName(e.target.value)}
-                        placeholder="e.g. Dhyani Family"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && newTabName.trim()) void handleAddTab();
+                        }}
+                        placeholder="New tree name"
                         className="flex-1 min-h-[40px] px-3 rounded-xl border border-[#D4D4CE] bg-white text-sm"
                       />
                       <button
@@ -435,22 +493,18 @@ export function GoogleSheetsModal({
                         Refresh
                       </button>
                     </div>
-                    {sheetUrl && (
+                    {sheetUrl && meta.tabs.length > 0 && (
                       <a
                         href={sheetUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 hover:text-[#14532D] font-medium"
                       >
-                        Google Sheets
+                        View Sheet
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
                   </div>
-
-                  <p className="text-[11px] text-[#8C8276]">
-                    Photos stay on this device.
-                  </p>
                 </>
               )}
             </div>

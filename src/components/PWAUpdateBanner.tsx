@@ -15,6 +15,34 @@ interface PWAUpdateBannerProps {
 
 const LOCAL_BUILD_ID = typeof __APP_BUILD_ID__ === 'string' ? __APP_BUILD_ID__ : '';
 
+/** Safe manual cache refresh: updates only code cache, NEVER touches saved family trees or preferences */
+export async function checkForAppUpdate(): Promise<'updated' | 'latest' | 'offline'> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg?.update();
+      if (reg?.waiting) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+    }
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return 'offline';
+    const data = (await res.json()) as { buildId?: string };
+    const hasNew = Boolean(LOCAL_BUILD_ID && data.buildId && data.buildId !== LOCAL_BUILD_ID);
+    if (hasNew) {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      window.setTimeout(() => window.location.reload(), 450);
+      return 'updated';
+    }
+    return 'latest';
+  } catch {
+    return 'offline';
+  }
+}
+
 export function PWAUpdateBanner({ onInstallAvailabilityChange }: PWAUpdateBannerProps) {
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const [remoteVersion, setRemoteVersion] = useState<string | null>(null);
