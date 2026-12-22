@@ -10,17 +10,25 @@ export let SIBLING_GAP = 32;
 export let COUPLE_PAD = 8;
 export let GEN_ROW_HEIGHT = 226;
 export let COMPACT_CARDS = false;
+export let HORIZONTAL_PHOTO_CARDS = false;
 
-/** "Names only" view: smaller cards without photos so big families take less space */
-export function setCompactCards(on: boolean): void {
+/**
+ * Switch card geometry between:
+ * - Names only (112x56 compact chips)
+ * - Big family + With photos (152x64 horizontal chips — half the vertical height!)
+ * - Small family + With photos (148x152 classic vertical portrait cards)
+ */
+export function setCompactCards(on: boolean, horizontalPhoto = false): void {
   COMPACT_CARDS = on;
-  CARD_WIDTH = on ? 112 : 148;
-  CARD_HEIGHT = on ? 56 : 152;
-  GEN_ROW_HEIGHT = on ? 104 : 226;
-  SPOUSE_GAP = on ? 10 : 22;
-  PREV_SPOUSE_EXTRA_GAP = on ? 30 : 22; // room for the "Prev / 2nd" labels and +
-  SIBLING_GAP = on ? 12 : 32;
-  COUPLE_PAD = on ? 4 : 8;
+  HORIZONTAL_PHOTO_CARDS = !on && horizontalPhoto;
+  const tight = on || HORIZONTAL_PHOTO_CARDS;
+  CARD_WIDTH = on ? 112 : HORIZONTAL_PHOTO_CARDS ? 152 : 148;
+  CARD_HEIGHT = on ? 56 : HORIZONTAL_PHOTO_CARDS ? 64 : 152;
+  GEN_ROW_HEIGHT = on ? 104 : HORIZONTAL_PHOTO_CARDS ? 112 : 226;
+  SPOUSE_GAP = on ? 10 : HORIZONTAL_PHOTO_CARDS ? 12 : 22;
+  PREV_SPOUSE_EXTRA_GAP = tight ? 30 : 22; // room for the "Prev / 2nd" labels and +
+  SIBLING_GAP = on ? 12 : HORIZONTAL_PHOTO_CARDS ? 14 : 32;
+  COUPLE_PAD = tight ? 4 : 8;
 }
 
 /** Big families (60+ people) get compact names-only chips and wrapped rows */
@@ -139,6 +147,37 @@ export function formatFullName(person: Person): string {
   const latePrefix = person.isLate ? 'Late ' : '';
   const titlePrefix = person.title ? `${person.title} ` : '';
   return `${latePrefix}${titlePrefix}${person.name}`.trim();
+}
+
+/** Short disambiguation line for search results: s/o Father (or Mother), else h/o or w/o Spouse */
+export function getSearchRelationHint(data: FamilyTreeData, personId: string): string {
+  const person = data.people[personId];
+  if (!person) return '';
+  const cleanShort = (p: Person) => p.name.trim();
+
+  // 1. Prefer father, then mother if father is missing or "Not Known"
+  if (person.parentUnionId && data.unions[person.parentUnionId]) {
+    const parents = data.unions[person.parentUnionId].partnerIds
+      .map((id) => data.people[id])
+      .filter((p): p is Person => Boolean(p) && !isUnknownName(p.name));
+    const father = parents.find((p) => p.gender === 'male');
+    const mother = parents.find((p) => p.gender === 'female');
+    const chosen = father || mother;
+    if (chosen) {
+      return `${person.gender === 'female' ? 'd/o' : 's/o'} ${cleanShort(chosen)}`;
+    }
+  }
+
+  // 2. Married-in / external person without known parents: show spouse
+  const unions = getUnionsForPerson(data, personId);
+  for (const u of unions) {
+    const spId = getSpouseId(u, personId);
+    const sp = spId ? data.people[spId] : null;
+    if (sp && !isUnknownName(sp.name)) {
+      return `${person.gender === 'female' ? 'w/o' : 'h/o'} ${cleanShort(sp)}`;
+    }
+  }
+  return '';
 }
 
 /** Fixed "Family Tree" suffix with editable family surname prefix */
