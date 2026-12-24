@@ -187,12 +187,12 @@
   transform: translateY(0);
 }
 
-/* Inline quick-add ghost box and edge + connectors (zero neighbor shift) */
+/* Inline quick-add ghost box and edge + connectors (zero neighbor shift, forgiving stay delay) */
 .quick-add-ghost {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.95);
-  transition: opacity 500ms ease-in-out, transform 500ms ease-in-out, border-color 500ms ease-in-out, background-color 500ms ease-in-out;
+  transition: opacity 240ms ease-in-out 420ms, transform 240ms ease-in-out 420ms, border-color 220ms ease-in-out, background-color 220ms ease-in-out;
 }
 
 .member-card-wrapper:hover .quick-add-ghost,
@@ -201,6 +201,18 @@
   opacity: 1;
   pointer-events: auto;
   transform: scale(1);
+  transition-delay: 0ms;
+}
+
+/* Invisible pointer bridge between card edge and side Add spouse/sibling ghost box */
+.quick-add-bridge {
+  pointer-events: none;
+}
+
+.member-card-wrapper:hover .quick-add-bridge,
+.member-card-wrapper:focus-within .quick-add-bridge,
+.member-card-wrapper[data-selected="true"] .quick-add-bridge {
+  pointer-events: auto;
 }
 
 /* Smooth lineage draw pulse */
@@ -268,6 +280,178 @@
   border-radius: 6px;
 }
 
+/* Smooth tab & sheet transitions (v10.3) */
+@keyframes tabGlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tab-glide-in {
+  animation: tabGlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0.7;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sheet-slide-up {
+  animation: sheetSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Clearly inactive neutral disabled buttons — never half-faded green! */
+.btn-disabled-clean:disabled {
+  background-color: #E7E5E0 !important;
+  border: 1px solid #DCD9D2 !important;
+  color: #8C8880 !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+}
+
+/* Lightweight seasonal 3-day festival particles (pointer-events-none, disabled on reduced motion) */
+@keyframes festivalFall {
+  0% {
+    transform: translate3d(0, -16px, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.7;
+  }
+  88% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 14px), 104vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes festivalRise {
+  0% {
+    transform: translate3d(0, 102vh, 0) scale(0.8);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.65;
+  }
+  85% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, -12px), -18px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.festival-fall {
+  position: fixed;
+  top: -16px;
+  border-radius: 9999px;
+  animation-name: festivalFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.festival-rise {
+  position: fixed;
+  top: 0;
+  border-radius: 9999px;
+  animation-name: festivalRise;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.festival-fall-glyph {
+  position: fixed;
+  top: -24px;
+  user-select: none;
+  animation-name: festivalFallGlyph;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.festival-rise-glyph {
+  position: fixed;
+  top: 0;
+  user-select: none;
+  animation-name: festivalRiseGlyph;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes festivalFallGlyph {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.72;
+  }
+  92% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, 18px), 108vh, 0) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+@keyframes festivalRiseGlyph {
+  0% {
+    transform: translate3d(0, 102vh, 0) scale(0.85);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.68;
+  }
+  88% {
+    opacity: 0.58;
+  }
+  100% {
+    transform: translate3d(var(--drift-x, -14px), -24px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes updateBarFill {
+  0% {
+    width: 8%;
+  }
+  65% {
+    width: 82%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.update-bar-fill {
+  width: 8%;
+  animation: updateBarFill 1650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-bar-fill {
+  width: 10%;
+  animation: updateBarFill 1450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -276,6 +460,22 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .festival-fall-glyph,
+  .festival-rise-glyph {
+    animation: none !important;
+    top: var(--static-top, 25%) !important;
+    opacity: 0.32 !important;
+    transform: none !important;
+  }
+  .festival-fall,
+  .festival-rise {
+    display: none;
+  }
+  .update-bar-fill,
+  .splash-bar-fill {
+    width: 80% !important;
+    animation: none !important;
   }
 }
 

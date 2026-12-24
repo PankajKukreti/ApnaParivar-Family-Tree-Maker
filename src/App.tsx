@@ -113,7 +113,7 @@ import {
 } from './components/Modals';
 import { GuidePage } from './components/GuidePage';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
-import { FestivalOverlay } from './components/FestivalOverlay';
+import { APP_VERSION } from './version';
 import { ShareLinkModal } from './components/ShareLinkModal';
 import { AvatarCircle } from './components/AvatarCircle';
 import { SpreadsheetImportModal } from './components/SpreadsheetImportModal';
@@ -133,9 +133,8 @@ import { QuickStartModal } from './components/QuickStartModal';
 import { MobileTreeView } from './components/MobileTreeView';
 import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
+import { GroupPhotoCropModal } from './components/GroupPhotoCropModal';
 
-/** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v11.0 · 24 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -153,7 +152,8 @@ type ActiveModal =
   | { type: 'spreadsheetImport' }
   | { type: 'starterWizard' }
   | { type: 'feedback' }
-  | { type: 'shareLink' };
+  | { type: 'shareLink' }
+  | { type: 'groupPhotoCrop' };
 
 export default function App() {
   const [data, setData] = useState<FamilyTreeData>(() => loadTreeData());
@@ -2859,6 +2859,21 @@ export default function App() {
         <FeedbackModal onClose={() => setActiveModal({ type: 'none' })} />
       )}
 
+      {activeModal.type === 'groupPhotoCrop' && (
+        <GroupPhotoCropModal
+          data={data}
+          onSaveAvatar={(personId, dataUrl) => {
+            commitChange((draft) => {
+              if (draft.people[personId]) {
+                draft.people[personId].photoUrl = dataUrl;
+              }
+            });
+            showNotice('Photo saved');
+          }}
+          onClose={() => setActiveModal({ type: 'none' })}
+        />
+      )}
+
       {/* Hidden Multi-Page Vector Staircase Print Output */}
       {/* One unified ☰ Menu everywhere (desktop & mobile) */}
       <MobileMenuDrawer
@@ -2913,6 +2928,7 @@ export default function App() {
         onSaveBackupCopy={handleMakeOwnCopy}
         onOpenRelationshipFinder={() => setActiveModal({ type: 'familyTools', tab: 'relationship' })}
         onOpenDates={() => setActiveModal({ type: 'familyTools', tab: 'dates' })}
+        onOpenGroupPhotoCrop={() => setActiveModal({ type: 'groupPhotoCrop' })}
         onOpenRestoreBackup={() => uploadInputRef.current?.click()}
         onOpenSuggestions={() => setActiveModal({ type: 'suggestions' })}
         onOpenQuickStart={() => setShowQuickStart(true)}
@@ -2921,9 +2937,6 @@ export default function App() {
         onStartBlankTree={() => setShowBlankConfirm(true)}
         onResetSample={() => setShowResetConfirm(true)}
       />
-
-      {/* Lightweight automatic 3-day festival overlay (e.g. Christmas Dec 24–26, New Year Dec 31–Jan 2) */}
-      <FestivalOverlay />
 
       {/* Safe Non-Intrusive PWA Update Banner */}
       <PWAUpdateBanner onInstallAvailabilityChange={(fn) => setInstallAppFn(() => fn)} />
