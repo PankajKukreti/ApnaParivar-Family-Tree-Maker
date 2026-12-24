@@ -236,14 +236,19 @@ export function getEarnedEncouragement(state: EncouragementState): { id: string;
   return null;
 }
 
-export function compressImageFile(file: File, maxDim = 220, quality = 0.78): Promise<string> {
+export function compressImageFile(
+  file: File,
+  maxDim = 256,
+  quality = 0.82,
+  squareCrop = false
+): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
       reject(new Error('Please choose a valid image file (JPG, PNG, or WebP).'));
       return;
     }
-    if (file.size > 8 * 1024 * 1024) {
-      reject(new Error('Image is larger than 8 MB. Please pick a smaller photo.'));
+    if (file.size > 12 * 1024 * 1024) {
+      reject(new Error('Image is larger than 12 MB. Please pick a smaller photo.'));
       return;
     }
     const reader = new FileReader();
@@ -252,21 +257,51 @@ export function compressImageFile(file: File, maxDim = 220, quality = 0.78): Pro
       const img = new Image();
       img.onerror = () => reject(new Error('This image could not be decoded.'));
       img.onload = () => {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
         const canvas = document.createElement('canvas');
-        let { width, height } = img;
-        const scale = Math.min(1, maxDim / Math.max(width, height));
-        width = Math.max(1, Math.round(width * scale));
-        height = Math.max(1, Math.round(height * scale));
-        canvas.width = width;
-        canvas.height = height;
+
+        let sx = 0;
+        let sy = 0;
+        let sw = iw;
+        let sh = ih;
+        let dw = iw;
+        let dh = ih;
+
+        if (squareCrop) {
+          const side = Math.min(iw, ih);
+          sx = (iw - side) / 2;
+          // Bias slightly upward so heads/faces aren't cropped on tall portraits
+          sy = (ih - side) * 0.18;
+          sw = side;
+          sh = side;
+          dw = Math.min(maxDim, side);
+          dh = dw;
+        } else {
+          const scale = Math.min(1, maxDim / Math.max(iw, ih));
+          dw = Math.max(1, Math.round(iw * scale));
+          dh = Math.max(1, Math.round(ih * scale));
+        }
+
+        canvas.width = Math.max(1, Math.round(dw));
+        canvas.height = Math.max(1, Math.round(dh));
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           reject(new Error('Image resizing is unavailable in this browser.'));
           return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressed);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+        // Prefer lightweight WebP when supported for crispness at tiny file size; fallback to JPEG
+        const webp = canvas.toDataURL('image/webp', quality);
+        const out = webp.startsWith('data:image/webp')
+          ? webp
+          : canvas.toDataURL('image/jpeg', quality);
+        resolve(out);
       };
       img.src = String(reader.result);
     };
@@ -274,21 +309,48 @@ export function compressImageFile(file: File, maxDim = 220, quality = 0.78): Pro
   });
 }
 
-export function exportTreeJson(data: FamilyTreeData): void {
+const BACKUP_SEQ_KEY = 'family_tree_v1_backup_seq';
+
+function getReadableDateTag(): string {
+  const now = new Date();
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${String(now.getDate()).padStart(2, '0')}-${months[now.getMonth()]}-${now.getFullYear()}`;
+}
+
+function nextDailyCounter(prefix: string): number {
+  const dateTag = getReadableDateTag();
+  try {
+    const raw = window.localStorage.getItem(BACKUP_SEQ_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const key = `${prefix}:${dateTag}`;
+    const next = (parsed[key] || 0) + 1;
+    parsed[key] = next;
+    window.localStorage.setItem(BACKUP_SEQ_KEY, JSON.stringify(parsed));
+    return next;
+  } catch {
+    return 1;
+  }
+}
+
+export function exportTreeJson(data: FamilyTreeData): string {
   const safeName = sanitizeText(data.treeTitle || 'family-tree', 40)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'family-tree';
+  const dateTag = getReadableDateTag();
+  const seq = nextDailyCounter(safeName);
+  const filename = `${safeName}-${dateTag}-${seq}.json`;
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${safeName}-backup.json`;
+  a.download = filename;
   a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return filename;
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

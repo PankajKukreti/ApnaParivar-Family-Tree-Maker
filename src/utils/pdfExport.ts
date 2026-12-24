@@ -22,8 +22,11 @@ export function getPdfTitle(data: FamilyTreeData, lineOfName: string | null): st
   return lineOfName ? `${base} — ${lineOfName}'s line` : base;
 }
 export function getPdfFilename(data: FamilyTreeData, lineOfName: string | null, paper: 'a4' | 'a3'): string {
-  const name = sanitizePdfFilename(getPdfTitle(data, lineOfName).replace(/'s line$/, 's line'));
-  return paper === 'a3' ? name.replace(/\.pdf$/, '-A3.pdf') : name;
+  const now = new Date();
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dateTag = `${String(now.getDate()).padStart(2, '0')}-${months[now.getMonth()]}-${now.getFullYear()}`;
+  const base = sanitizePdfFilename(getPdfTitle(data, lineOfName).replace(/'s line$/, 's line')).replace(/\.pdf$/, '');
+  return paper === 'a3' ? `${base}-${dateTag}-A3.pdf` : `${base}-${dateTag}.pdf`;
 }
 /** Strong random internal password used only to block editing/copying of exported PDFs */
 function generateStrongOwnerPassword(): string {
