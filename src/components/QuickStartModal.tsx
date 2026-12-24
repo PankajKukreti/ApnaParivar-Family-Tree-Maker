@@ -28,7 +28,7 @@ const TOTAL_STEPS = 3;
 export function QuickStartModal({
   targetButtonRef,
   onExplore,
-  onStartEditing,
+  onStartEditing: _onStartEditing,
   onOpenSpreadsheet,
   onCloseComplete,
 }: QuickStartModalProps) {
@@ -242,7 +242,7 @@ export function QuickStartModal({
                 Tap anyone to see their story
               </h2>
               <p className="text-[13px] text-[#66635E] mt-1.5 leading-relaxed max-w-[290px] mx-auto">
-                Click any family card to light up their parents, partners, and kids.
+                Tap any family card to light up their parents, partners, and kids.
               </p>
             </>
           )}
@@ -315,23 +315,14 @@ export function QuickStartModal({
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           ) : (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => dismissWithGlide(onExplore)}
-                className="min-h-[42px] px-3.5 rounded-xl border border-[#D4D4CE] bg-white hover:bg-[#F4F0E8] text-xs font-semibold text-[#1C1917] cursor-pointer"
-              >
-                Explore
-              </button>
-              <button
-                type="button"
-                onClick={() => dismissDirect(onStartEditing)}
-                className="min-h-[42px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                Add Family
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => dismissWithGlide(onExplore)}
+              className="min-h-[42px] px-6 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              Get started
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           )}
         </div>
       </div>

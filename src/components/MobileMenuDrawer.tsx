@@ -22,6 +22,7 @@ import {
   Upload,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
@@ -64,6 +65,7 @@ interface MobileMenuDrawerProps {
   onSaveBackupCopy?: () => void;
   onOpenRelationshipFinder?: () => void;
   onOpenDates?: () => void;
+  onOpenGroupPhotoCrop?: () => void;
   onOpenRestoreBackup?: () => void;
   onOpenSuggestions?: () => void;
   onOpenQuickStart?: () => void;
@@ -122,6 +124,7 @@ export function MobileMenuDrawer({
   onSaveBackupCopy,
   onOpenRelationshipFinder,
   onOpenDates,
+  onOpenGroupPhotoCrop,
   onOpenRestoreBackup,
   onOpenSuggestions,
   onOpenQuickStart,
@@ -544,6 +547,13 @@ export function MobileMenuDrawer({
               <button type="button" onClick={() => runAndClose(onOpenDates)} className={rowCls}>
                 <CalendarHeart className="w-4 h-4 text-[#44403C] shrink-0" />
                 {t(lang, 'birthdaysDates')}
+              </button>
+            )}
+
+            {!isViewer && isEditMode && onOpenGroupPhotoCrop && (
+              <button type="button" onClick={() => runAndClose(onOpenGroupPhotoCrop)} className={rowCls}>
+                <Users className="w-4 h-4 text-[#44403C] shrink-0" />
+                Crop from group photo
               </button>
             )}
 

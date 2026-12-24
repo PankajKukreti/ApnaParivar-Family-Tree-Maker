@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Mail, MessageCircle } from 'lucide-react';
+import { Mail, MessageCircle, Share2 } from 'lucide-react';
 import { FamilyTreeData } from '../types/family';
 import { ModalFrame } from './Modals';
 import {
@@ -63,6 +63,7 @@ export function ShareLinkModal({
   const [confirmStop, setConfirmStop] = useState<string | null>(null);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [openShareMenu, setOpenShareMenu] = useState<string | null>(null);
 
   const needsFamilyName = !editingId && isGenericTreeTitle(data.treeTitle);
 
@@ -240,14 +241,24 @@ export function ShareLinkModal({
                 </span>
                 <input
                   type="text"
+                  name="ap-share-code"
                   enterKeyHint="done"
                   value={viewPw}
                   onChange={(e) => setViewPw(e.target.value)}
-                  placeholder="At least 6 characters"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                  placeholder="6+ characters"
                   autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   className={input}
                 />
-                {viewPw && !viewPwOk && <span className="text-[11px] text-[#991B1B]">Use at least 6 characters.</span>}
               </label>
 
               <button
@@ -264,16 +275,24 @@ export function ShareLinkModal({
                     <span className="text-xs font-medium">Download password (optional)</span>
                     <input
                       type="text"
+                      name="ap-share-dl-code"
                       enterKeyHint="done"
                       value={downloadPw}
                       onChange={(e) => setDownloadPw(e.target.value)}
-                      placeholder="Leave empty — viewers can only view"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      placeholder="6+ characters (empty = view only)"
                       autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-bwignore="true"
+                      data-form-type="other"
                       className={input}
                     />
-                    {downloadPw && !downloadPwOk && (
-                      <span className="text-[11px] text-[#991B1B]">Use at least 6 characters, or leave empty.</span>
-                    )}
                   </label>
 
                   <label className="block space-y-1">
@@ -296,29 +315,27 @@ export function ShareLinkModal({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
+              <div className="space-y-2 pt-1">
                 <button
                   type="button"
                   disabled={!viewPwOk || !downloadPwOk || !titleOk || busy}
                   onClick={() => void handleSave()}
-                  className="flex-1 min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                  className="btn-disabled-clean w-full min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
                 >
                   {busy ? 'Saving…' : editingId ? 'Update link' : 'Create link'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (editingId) {
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
                       setEditingId(null);
                       setEmailsInput('');
-                    } else {
-                      onClose();
-                    }
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] text-sm cursor-pointer"
-                >
-                  {editingId ? 'Cancel' : 'Done'}
-                </button>
+                    }}
+                    className="w-full min-h-[40px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#57544F] cursor-pointer"
+                  >
+                    Cancel update
+                  </button>
+                )}
               </div>
             </div>
 
@@ -330,27 +347,27 @@ export function ShareLinkModal({
                   <button
                     type="button"
                     onClick={() => void copy(doneLink.url, 'done')}
-                    className="min-h-[40px] px-3.5 rounded-xl border border-[#CBE0D1] bg-white text-xs font-semibold text-[#14532D] cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#CBE0D1] bg-white text-xs font-semibold text-[#14532D] cursor-pointer shrink-0"
                   >
-                    {copiedId === 'done' ? 'Copied!' : 'Copy link'}
+                    {copiedId === 'done' ? 'Copied!' : 'Copy'}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => openGmailInvite(doneLink.url, doneLink.emails)}
-                    className="min-h-[36px] px-3 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Mail className="w-3.5 h-3.5 text-[#14532D]" />
-                    Open Gmail
+                    Gmail
                   </button>
                   <button
                     type="button"
                     onClick={() => openWhatsAppInvite(doneLink.url)}
-                    className="min-h-[36px] px-3 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white border border-[#CBE0D1] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <MessageCircle className="w-3.5 h-3.5 text-[#14532D]" />
-                    Send on WhatsApp
+                    WhatsApp
                   </button>
                 </div>
               </div>
@@ -361,7 +378,7 @@ export function ShareLinkModal({
             )}
 
             {/* My links */}
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <p className="text-xs font-semibold uppercase tracking-wide text-[#66635E]">Your links</p>
               {loading && <p className="text-xs text-[#66635E]">Loading…</p>}
               {!loading && shares.length === 0 && !error && (
@@ -371,7 +388,7 @@ export function ShareLinkModal({
                 const badgeCount = newByShare[s.id] || 0;
                 const shareUrl = getShareUrl(s.id);
                 return (
-                  <div key={s.id} className="rounded-2xl border border-[#E5E5E0] p-3 space-y-2">
+                  <div key={s.id} className="rounded-2xl border border-[#E5E5E0] bg-white p-3.5 space-y-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="font-semibold flex items-center gap-2">
                         {s.title}
@@ -382,20 +399,65 @@ export function ShareLinkModal({
                         )}
                       </span>
                       <span className="text-[11px] text-[#66635E]">
-                        {s.peopleCount} people · {s.downloadAllowed ? 'download with password' : 'no download'}
+                        {s.peopleCount} people · {s.downloadAllowed ? 'PDF with password' : 'view only'}
                         {s.allowedEmails.length > 0 ? ` · ${s.allowedEmails.length} email${s.allowedEmails.length === 1 ? '' : 's'}` : ''}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button type="button" onClick={() => void copy(shareUrl, s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs font-medium cursor-pointer">
+
+                    {/* Row 1: Copy link + Share */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void copy(shareUrl, s.id)}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#FAF9F7] hover:bg-[#F1EFE9] border border-[#E5E5E0] text-xs font-semibold text-[#1C1917] cursor-pointer"
+                      >
                         {copiedId === s.id ? 'Copied!' : 'Copy link'}
                       </button>
-                      <button type="button" onClick={() => openGmailInvite(shareUrl, s.allowedEmails)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                        Gmail
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.share) {
+                            void navigator
+                              .share({
+                                title: s.title,
+                                text: 'Here is our private family tree link on ApnaParivar (password sent separately).',
+                                url: shareUrl,
+                              })
+                              .catch(() => undefined);
+                          } else {
+                            setOpenShareMenu((cur) => (cur === s.id ? null : s.id));
+                          }
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-[#EEF5F0] hover:bg-[#E1EEE5] border border-[#CBE0D1] text-xs font-semibold text-[#14532D] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        Share
                       </button>
-                      <button type="button" onClick={() => openWhatsAppInvite(shareUrl)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                        WhatsApp
-                      </button>
+                    </div>
+
+                    {openShareMenu === s.id && (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => openWhatsAppInvite(shareUrl)}
+                          className="min-h-[36px] px-3 rounded-lg bg-white border border-[#E5E5E0] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-[#14532D]" />
+                          WhatsApp
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openGmailInvite(shareUrl, s.allowedEmails)}
+                          className="min-h-[36px] px-3 rounded-lg bg-white border border-[#E5E5E0] text-xs font-medium text-[#1C1917] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Mail className="w-3.5 h-3.5 text-[#14532D]" />
+                          Gmail
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Row 2: Update + Messages */}
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -403,40 +465,55 @@ export function ShareLinkModal({
                           setEmailsInput(s.allowedEmails.join(', '));
                           setDoneLink(null);
                         }}
-                        className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
+                        className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] hover:bg-[#F7F7F5] text-xs font-medium text-[#44403C] cursor-pointer"
                       >
                         Update
                       </button>
                       <button
                         type="button"
                         onClick={() => void showInbox(s.id)}
-                        className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer"
+                        className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] hover:bg-[#F7F7F5] text-xs font-medium text-[#44403C] cursor-pointer"
                       >
-                        {openComments === s.id ? 'Hide messages' : badgeCount > 0 ? `Messages (${badgeCount} new)` : 'Messages'}
+                        {openComments === s.id ? 'Hide messages' : badgeCount > 0 ? `Messages (${badgeCount})` : 'Messages'}
                       </button>
-                      {confirmStop === s.id ? (
-                        <>
+                    </div>
+
+                    {/* Clear danger action with plain explanation */}
+                    {confirmStop === s.id ? (
+                      <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-3 space-y-2">
+                        <p className="text-xs text-[#991B1B] leading-snug">
+                          Stops the link from working for everyone. Your family tree stays safe.
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
                             onClick={async () => {
-                              await deleteShare(s.id).catch(() => setError('Could not stop this link right now.'));
+                              await deleteShare(s.id).catch(() => setError('Could not delete this link right now.'));
                               setConfirmStop(null);
                               void refresh();
                             }}
-                            className="min-h-[36px] px-3 rounded-lg bg-[#991B1B] text-white text-xs cursor-pointer"
+                            className="min-h-[38px] px-3 rounded-lg bg-[#991B1B] text-white text-xs font-semibold cursor-pointer"
                           >
-                            Yes, stop sharing
+                            Yes, delete
                           </button>
-                          <button type="button" onClick={() => setConfirmStop(null)} className="min-h-[36px] px-3 rounded-lg border border-[#E5E5E0] text-xs cursor-pointer">
-                            Cancel
+                          <button
+                            type="button"
+                            onClick={() => setConfirmStop(null)}
+                            className="min-h-[38px] px-3 rounded-lg border border-[#E5E5E0] bg-white text-xs font-medium text-[#44403C] cursor-pointer"
+                          >
+                            Keep link
                           </button>
-                        </>
-                      ) : (
-                        <button type="button" onClick={() => setConfirmStop(s.id)} className="min-h-[36px] px-3 rounded-lg border border-[#FECACA] text-[#991B1B] text-xs cursor-pointer">
-                          Stop sharing
-                        </button>
-                      )}
-                    </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmStop(s.id)}
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2]/60 hover:bg-[#FEF2F2] text-[#991B1B] text-xs font-semibold cursor-pointer"
+                      >
+                        Delete link
+                      </button>
+                    )}
 
                     {openComments === s.id && (
                       <div className="space-y-2.5 pt-2 border-t border-[#EFECE6]">

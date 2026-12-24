@@ -1,5 +1,13 @@
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Mail, RefreshCw } from 'lucide-react';
+import {
+  clearPendingCrashReport,
+  formatCrashReportBody,
+  installGlobalCrashListeners,
+  loadPendingCrashReport,
+  recordCrashReport,
+} from '../utils/crashGuard';
+import { openFeedbackEmail } from '../utils/i18n';
 
 interface State {
   hasError: boolean;
@@ -39,8 +47,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     return { hasError: true, retrying: retries < MAX_RETRIES };
   }
 
-  componentDidCatch(): void {
-    // Keep family data private; avoid logging records to console.
+  componentDidCatch(error: Error): void {
+    // Keep family data completely private; store only an anonymous error summary for optional reporting.
+    recordCrashReport(error);
     const retries = getRetries();
     if (retries < MAX_RETRIES) {
       setRetries(retries + 1);
@@ -125,6 +134,19 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  const report = loadPendingCrashReport();
+                  const body = report ? formatCrashReportBody(report, 'ApnaParivar') : 'App hit a screen error.';
+                  clearPendingCrashReport();
+                  openFeedbackEmail('bug', body);
+                }}
+                className="w-full min-h-[42px] px-5 rounded-xl border border-[#E5E5E0] bg-white text-[#44403C] text-xs font-semibold hover:bg-[#F7F7F5] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Send bug report
+              </button>
+              <button
+                type="button"
                 onClick={this.handleResetView}
                 className="w-full min-h-[42px] px-5 rounded-xl border border-[#E5E5E0] bg-white text-[#44403C] text-xs font-medium hover:bg-[#F7F7F5] cursor-pointer"
               >
@@ -138,4 +160,59 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
     return this.props.children;
   }
+}
+
+/**
+ * Installs global runtime error listeners and, if the previous session hit an unexpected crash,
+ * shows one calm dismissible card on the next open offering a 1-tap anonymous bug report email.
+ */
+export function CrashRecoveryBanner({ appVersion }: { appVersion: string }) {
+  const [report, setReport] = React.useState(() => loadPendingCrashReport());
+
+  React.useEffect(() => installGlobalCrashListeners(), []);
+
+  if (!report) return null;
+
+  return (
+    <div
+      role="status"
+      className="fixed bottom-20 left-4 right-4 md:left-auto md:bottom-20 md:right-4 z-50 md:max-w-sm no-print"
+    >
+      <div className="bg-white border border-[#E5C97B] rounded-2xl p-4 shadow-xl space-y-3">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold text-[#1C1917]">
+            Sorry — ApnaParivar hit a snag last time
+          </p>
+          <p className="text-[11.5px] text-[#57544F] leading-relaxed">
+            Your family tree is safe. Want to email a quick anonymous note so we can fix it?
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              clearPendingCrashReport();
+              setReport(null);
+            }}
+            className="min-h-[38px] px-3 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-medium text-[#57544F] cursor-pointer"
+          >
+            Dismiss
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const body = formatCrashReportBody(report, appVersion);
+              clearPendingCrashReport();
+              setReport(null);
+              openFeedbackEmail('bug', body);
+            }}
+            className="min-h-[38px] px-3 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Send report
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

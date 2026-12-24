@@ -55,6 +55,8 @@ interface TreeCanvasProps {
   onToggleNamesOnly?: (namesOnly: boolean) => void;
   /** Gentle transition pulse when switching card layout */
   isRelayouting?: boolean;
+  /** Increment when loading a different tree, signing out, or resetting so view always re-centers */
+  treeResetKey?: number;
 }
 
 const MIN_ZOOM = 0.05;
@@ -115,6 +117,7 @@ export function TreeCanvas({
   namesOnly,
   onToggleNamesOnly,
   isRelayouting,
+  treeResetKey = 0,
 }: TreeCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1.2);
@@ -151,24 +154,72 @@ export function TreeCanvas({
     setPrefixDraft(extractTreePrefix(data.treeTitle));
   }, [data.treeTitle]);
 
+  const lastTreeResetKeyRef = useRef(treeResetKey);
+  const lastPersonCountRef = useRef(Object.keys(layout.positions).length);
+
+  /** Compute bounding box of actual visible cards (never empty canvas padding) */
+  const getCardsBounds = useCallback(() => {
+    const list = Object.values(layout.positions);
+    if (list.length === 0) {
+      return {
+        minX: layout.rootCenterX - CARD_WIDTH / 2,
+        maxX: layout.rootCenterX + CARD_WIDTH / 2,
+        minY: layout.rootTopY,
+        maxY: layout.rootTopY + CARD_HEIGHT,
+        width: CARD_WIDTH,
+        height: CARD_HEIGHT,
+        centerX: layout.rootCenterX,
+        centerY: layout.rootTopY + CARD_HEIGHT / 2,
+        count: 0,
+      };
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of list) {
+      if (p.x < minX) minX = p.x;
+      if (p.x + CARD_WIDTH > maxX) maxX = p.x + CARD_WIDTH;
+      if (p.y < minY) minY = p.y;
+      if (p.y + CARD_HEIGHT > maxY) maxY = p.y + CARD_HEIGHT;
+    }
+    return {
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width: Math.max(CARD_WIDTH, maxX - minX),
+      height: Math.max(CARD_HEIGHT, maxY - minY),
+      centerX: (minX + maxX) / 2,
+      centerY: (minY + maxY) / 2,
+      count: list.length,
+    };
+  }, [layout.positions, layout.rootCenterX, layout.rootTopY]);
+
   const clampPan = useCallback(
     (nextX: number, nextY: number, z: number) => {
       const vp = viewportRef.current;
       if (!vp) return { x: nextX, y: nextY };
       const vw = vp.clientWidth;
       const vh = vp.clientHeight;
-      const contentW = layout.width * z;
-      const contentH = layout.height * z;
-      const minX = Math.min(vw - contentW - 48, 180 - contentW);
-      const maxX = Math.max(48, vw - 180);
-      const minY = Math.min(vh - contentH - 48, 150 - contentH);
-      const maxY = Math.max(96, vh - 150);
+      const bounds = getCardsBounds();
+      // Keep at least one real card edge clearly visible inside the viewport so the screen can never go empty
+      const padX = Math.min(200, Math.max(72, vw * 0.16));
+      const padY = Math.min(180, Math.max(96, vh * 0.18));
+      const rawMinX = padX - bounds.maxX * z;
+      const rawMaxX = vw - padX - bounds.minX * z;
+      const rawMinY = padY - bounds.maxY * z;
+      const rawMaxY = vh - padY - bounds.minY * z;
+      const minX = Math.min(rawMinX, rawMaxX);
+      const maxX = Math.max(rawMinX, rawMaxX);
+      const minY = Math.min(rawMinY, rawMaxY);
+      const maxY = Math.max(rawMinY, rawMaxY);
       return {
         x: Math.max(minX, Math.min(maxX, nextX)),
         y: Math.max(minY, Math.min(maxY, nextY)),
       };
     },
-    [layout.width, layout.height]
+    [getCardsBounds]
   );
 
   /** Zoom smoothly anchored around the given viewport point (cursor-centered like Figma!) */
@@ -204,19 +255,21 @@ export function TreeCanvas({
     setBaselineZoom(readable);
     baselineZoomRef.current = readable;
 
-    const usableH = Math.max(vh - 180, 220);
-    const scaleX = (vw - 96) / Math.max(layout.width, 1);
-    const scaleY = usableH / Math.max(layout.height, 1);
+    const bounds = getCardsBounds();
+    const usableH = Math.max(vh - 188, 220);
+    const scaleX = (vw - 96) / Math.max(bounds.width + 64, 1);
+    const scaleY = usableH / Math.max(bounds.height + 72, 1);
     const nextZoom = Math.max(MIN_ZOOM, Math.min(readable, Math.min(scaleX, scaleY)));
-    const nextX = Math.max(16, (vw - layout.width * nextZoom) / 2);
-    const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
-    const nextY = Math.max(84 - titleTopY * nextZoom, Math.min(92, (vh - layout.height * nextZoom) / 2));
+    const nextX = vw / 2 - bounds.centerX * nextZoom;
+    const titleTopY = Math.max(16, bounds.minY - (data.treeSubtitle || isEditMode ? 88 : 56));
+    const centeredY = vh / 2 - bounds.centerY * nextZoom;
+    const nextY = Math.max(88 - titleTopY * nextZoom, Math.min(centeredY, vh * 0.25));
     const clamped = clampPan(nextX, nextY, nextZoom);
     homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: readable };
     setZoom(nextZoom);
     setPan(clamped);
     onOffCenterChange?.(Math.abs(nextZoom - readable) > 0.05);
-  }, [layout.width, layout.height, layout.rootTopY, data.treeSubtitle, isEditMode, namesOnly, clampPan, onOffCenterChange]);
+  }, [getCardsBounds, data.treeSubtitle, isEditMode, namesOnly, clampPan, onOffCenterChange]);
 
   const fitTree = useCallback(() => {
     const vp = viewportRef.current;
@@ -230,16 +283,18 @@ export function TreeCanvas({
     setBaselineZoom(readable);
     baselineZoomRef.current = readable;
 
+    const bounds = getCardsBounds();
     const usableH = Math.max(vh - 188, 220);
-    const scaleX = (vw - 96) / Math.max(layout.width, 1);
-    const scaleY = usableH / Math.max(layout.height, 1);
+    const scaleX = (vw - 96) / Math.max(bounds.width + 64, 1);
+    const scaleY = usableH / Math.max(bounds.height + 72, 1);
     const fullFitZoom = Math.min(scaleX, scaleY);
 
-    // If the whole tree fits comfortably at the readable baseline (100%), center the whole tree at that exact crisp size
-    if (fullFitZoom >= readable && Object.keys(layout.positions).length > 0) {
-      const nextX = (vw - layout.width * readable) / 2;
-      const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
-      const nextY = Math.max(88 - titleTopY * readable, (vh - layout.height * readable) / 2);
+    // If the whole tree fits comfortably at the readable baseline (100%), center directly on actual cards
+    if (fullFitZoom >= readable && bounds.count > 0) {
+      const nextX = vw / 2 - bounds.centerX * readable;
+      const titleTopY = Math.max(16, bounds.minY - (data.treeSubtitle || isEditMode ? 88 : 56));
+      const centeredY = vh / 2 - bounds.centerY * readable;
+      const nextY = Math.max(88 - titleTopY * readable, centeredY);
       const clamped = clampPan(nextX, nextY, readable);
       homeViewRef.current = { x: clamped.x, y: clamped.y, zoom: readable };
       setZoom(readable);
@@ -248,12 +303,17 @@ export function TreeCanvas({
       return;
     }
 
-    // Larger tree: open at the crisp text-readable baseline (100%) showing 3-4+ boxes clearly
+    // Larger tree: open at the crisp text-readable baseline (100%) anchored on pinned Me or root/visible center
     const targetPos = (pinnedMeId && layout.positions[pinnedMeId]) || null;
     const z = readable;
-    const focusX = targetPos ? targetPos.x + CARD_WIDTH / 2 : layout.rootCenterX;
-    const focusY = targetPos ? targetPos.y + CARD_HEIGHT / 2 : layout.rootTopY;
-    const titleTopY = Math.max(16, layout.rootTopY - (data.treeSubtitle || isEditMode ? 88 : 56));
+    const hasGen1 = Object.values(layout.positions).some((p) => p.gen === 1);
+    const focusX = targetPos
+      ? targetPos.x + CARD_WIDTH / 2
+      : hasGen1
+        ? layout.rootCenterX
+        : bounds.centerX;
+    const focusY = targetPos ? targetPos.y + CARD_HEIGHT / 2 : hasGen1 ? layout.rootTopY : bounds.minY;
+    const titleTopY = Math.max(16, focusY - (data.treeSubtitle || isEditMode ? 88 : 56));
     const nextX = vw / 2 - focusX * z;
     // Keep the Family Tree title & optional subtitle cleanly below the top search pill
     const nextY = targetPos ? vh / 2 - focusY * z : 88 - titleTopY * z;
@@ -262,7 +322,7 @@ export function TreeCanvas({
     setZoom(z);
     setPan(clamped);
     onOffCenterChange?.(false);
-  }, [layout.width, layout.height, layout.positions, layout.rootCenterX, layout.rootTopY, data.treeSubtitle, isEditMode, namesOnly, pinnedMeId, clampPan, onOffCenterChange]);
+  }, [getCardsBounds, layout.positions, layout.rootCenterX, layout.rootTopY, data.treeSubtitle, isEditMode, namesOnly, pinnedMeId, clampPan, onOffCenterChange]);
 
   // Let parent know whenever user zooms or pans noticeably away from the centered home view
   useEffect(() => {
@@ -278,9 +338,34 @@ export function TreeCanvas({
   useEffect(() => {
     if (recenterNonce !== lastRecenterNonceRef.current) {
       lastRecenterNonceRef.current = recenterNonce;
+      setIsDragging(false);
+      dragStartRef.current = null;
       fitTree();
     }
   }, [recenterNonce, fitTree]);
+
+  // Always re-center cleanly after sign-out/reset, sign-in Drive load, import, blank tree, or big tree-size jumps
+  useEffect(() => {
+    const count = Object.keys(layout.positions).length;
+    const prevCount = lastPersonCountRef.current;
+    const keyChanged = treeResetKey !== lastTreeResetKeyRef.current;
+    const drasticSizeChange =
+      (prevCount === 0 && count > 0) || (prevCount > 0 && count > 0 && Math.abs(count - prevCount) >= 10);
+    lastPersonCountRef.current = count;
+    if (keyChanged) {
+      lastTreeResetKeyRef.current = treeResetKey;
+    }
+    if (keyChanged || drasticSizeChange) {
+      setIsDragging(false);
+      dragStartRef.current = null;
+      const raf = requestAnimationFrame(() => fitTree());
+      const settle = window.setTimeout(() => fitTree(), 180);
+      return () => {
+        cancelAnimationFrame(raf);
+        window.clearTimeout(settle);
+      };
+    }
+  }, [treeResetKey, layout.positions, fitTree]);
 
   const centerOnPerson = useCallback(
     (personId: string, withDrawer = false, targetZoom?: number) => {
@@ -382,11 +467,18 @@ export function TreeCanvas({
     const onUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpaceHeld(false);
     };
+    const onBlur = () => {
+      setSpaceHeld(false);
+      setIsDragging(false);
+      dragStartRef.current = null;
+    };
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 
@@ -516,6 +608,7 @@ export function TreeCanvas({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
       onClickCapture={(e) => {
         // A drag that started on a name chip must not also select it

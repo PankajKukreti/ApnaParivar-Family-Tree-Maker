@@ -98,29 +98,11 @@ export function SpreadsheetImportModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* Step 1 & 2 Simple Instructions */}
+        <div className="flex-1 overflow-y-auto p-5 md:p-6 space-y-4">
+          {/* Primary action first: Upload spreadsheet; secondary: Download template */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="p-4 rounded-xl bg-[#F7F7F4] border border-[#E5E5E0] space-y-2">
-              <p className="text-xs font-semibold text-[#1C1917]">Step 1 · Download template</p>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                Opens directly in Excel, Google Sheets, or Numbers. Comes with 2 example rows so anyone can fill it in easily.
-              </p>
-              <button
-                type="button"
-                onClick={downloadSpreadsheetTemplate}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white border border-[#D4D3CC] hover:border-[#14532D] text-xs font-semibold text-[#1C1917] flex items-center gap-2 cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-[#14532D]" />
-                Download template
-              </button>
-            </div>
-
-            <div className="p-4 rounded-xl bg-[#F7F7F4] border border-[#E5E5E0] space-y-2">
-              <p className="text-xs font-semibold text-[#1C1917]">Step 2 · Upload &amp; check</p>
-              <p className="text-xs text-[#66635E] leading-relaxed">
-                Save your sheet as <strong>.csv</strong> and upload it here. We&apos;ll flag anything messy for you to fix before importing.
-              </p>
+            <div className="p-4 rounded-2xl bg-[#F4F8F5] border border-[#CBE0D1] space-y-2.5">
+              <p className="text-xs font-semibold text-[#14532D]">Upload your sheet</p>
               <input
                 ref={fileRef}
                 type="file"
@@ -135,10 +117,22 @@ export function SpreadsheetImportModal({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                className="min-h-[44px] w-full justify-center px-4 py-2 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
                 {fileName ? 'Choose another file' : 'Upload spreadsheet'}
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F7F7F4] border border-[#E5E5E0] space-y-2.5">
+              <p className="text-xs font-semibold text-[#57544F]">Need a sample?</p>
+              <button
+                type="button"
+                onClick={downloadSpreadsheetTemplate}
+                className="min-h-[44px] w-full justify-center px-4 py-2 rounded-xl bg-white border border-[#D4D3CC] hover:border-[#14532D] text-xs font-semibold text-[#1C1917] flex items-center gap-2 cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#14532D]" />
+                Download template
               </button>
             </div>
           </div>
@@ -291,19 +285,17 @@ export function SpreadsheetImportModal({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-4 border-t border-[#E5E5E0] bg-[#FAF9F7]">
-          <p className="text-xs text-[#66635E]">
-            {missingNameCount > 0
-              ? 'Fill or uncheck rows with missing names before importing.'
-              : rows.length > 0
-                ? 'This replaces the current view cleanly — click Undo anytime to restore.'
-                : 'Tip: Download the template, edit in Excel, and save as CSV.'}
-          </p>
-          <div className="flex gap-2">
+        <div className="px-5 md:px-6 py-4 border-t border-[#E5E5E0] bg-[#FAF9F7] space-y-2.5">
+          {missingNameCount > 0 && (
+            <p className="text-xs text-[#991B1B] text-center">
+              Fill or uncheck rows with missing names first.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white text-xs font-medium cursor-pointer"
+              className="w-full min-h-[44px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F4F3EF] text-sm font-medium text-[#1C1917] cursor-pointer"
             >
               Cancel
             </button>
@@ -311,9 +303,9 @@ export function SpreadsheetImportModal({
               type="button"
               disabled={validReadyCount === 0 || missingNameCount > 0}
               onClick={handleConfirmImport}
-              className="min-h-[42px] px-5 rounded-xl bg-[#14532D] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
+              className="btn-disabled-clean w-full min-h-[44px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
             >
-              Import {validReadyCount > 0 ? `${validReadyCount} People` : 'Family Tree'}
+              Import{validReadyCount > 0 ? ` (${validReadyCount})` : ''}
             </button>
           </div>
         </div>
