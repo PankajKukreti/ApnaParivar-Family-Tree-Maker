@@ -1,23 +1,15 @@
-const CACHE_NAME = 'apnaparivar-cache-v10';
+const CACHE_NAME = 'apnaparivar-cache-v19';
 const APP_SHELL = ['./', './index.html', './icon.svg', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
   );
-  // Deliberately do NOT call self.skipWaiting() automatically.
-  // Users apply updates safely from the update banner when ready.
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
+    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
   );
   self.clients.claim();
 });
@@ -37,12 +29,17 @@ self.addEventListener('fetch', (event) => {
   // Never intercept OAuth / Firebase auth handler paths
   if (url.pathname.startsWith('/__/auth/')) return;
 
-  // Always check network first for HTML and version.json so updates are spotted reliably.
-  if (request.mode === 'navigate' || url.pathname.endsWith('/version.json')) {
+  const isCodeOrShell =
+    request.mode === 'navigate' ||
+    url.pathname.endsWith('/version.json') ||
+    /\.(?:html|js|mjs|css|webmanifest)$/i.test(url.pathname);
+
+  // Always check network first for app code, styles, HTML, and version.json so updates never show stale UI.
+  if (isCodeOrShell) {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response && response.ok && request.mode === 'navigate') {
+          if (response && response.ok && !url.pathname.endsWith('/version.json')) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
@@ -53,7 +50,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static same-origin assets.
+  // Cache-first for static images/icons only.
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
