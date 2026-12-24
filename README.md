@@ -1,41 +1,52 @@
 # ApnaParivar: Family Tree Maker
 
-> ## **LIVE WORKING LINK (Click Here)**
+> # **TRY IT LIVE — OPEN THE APP**
 > # **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
-**Current Version:** `v10.1 · 22 Dec 2026`  
+**Current Version:** `v11.0 · 24 Dec 2026`  
 **Made by:** Pankaj Kukreti ([GitHub Profile](https://github.com/PankajKukreti/))  
 **Cost:** **100% Free** (no ads, no paid APIs, no tracking)
 
 ---
 
 ### GitHub Repo Description *(paste into GitHub → About → Description)*
-> **Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, and download watermarked A4 PDFs.**
+> **Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, play a family relationship quiz, and download watermarked A4 PDFs.**
 
 ### GitHub Repo Website *(paste into GitHub → About → Website)*
 > **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 
 ---
 
-## What ApnaParivar Does (Simple Summary)
+## Create Your Own Family Tree in 3 Easy Steps
 
-- **Easy on Laptop & Phone:** Full-screen interactive tree on laptop (`>= 768px`) and a clean vertical scrolling family list on phone (`< 768px`). Same features on both.
-- **Always Readable Text (`100%` Baseline Zoom):** Big or small trees open automatically at a comfortable, easy-to-read text size showing 3–4+ boxes clearly — shown as **`100%`** on your screen. Click **`100%`** anytime to zoom out to the whole tree.
-- **Smart Search (No Surprises):** Searching highlights the person and zooms straight to them without opening their profile drawer. Profiles open only when you click the card. Duplicate names show short hints like **`s/o`** / **`d/o`** / **`h/o`** / **`w/o`**.
-- **Two Card Views:** Switch anytime between **With photos** and **Names only** (great for large 60+ person families).
-- **Private Google Sheets Backup:** Sign in with your own Google account to save separate family trees as tabs inside your own private Google Sheet. Login tokens stay in memory only.
-- **Password-Locked View-Only Share Links:** Create a private `?family=` link locked with your password before saving online. Viewers can search, view, and send comments, and need a separate download password if enabled.
-- **Protected A4 PDF Download:** Preview shows low-resolution protected pages (no right-click or save-image bypass). Clicking **Download PDF** creates a sharp A4 landscape PDF with watermark, QR code, and optional password lock.
-- **Excel / CSV Import:** Upload an entire family at once with duplicate-name protection (`No.` column supported and separate `"Not Known"` placeholders).
-- **English & Hindi:** Switch language anytime inside the **`☰` Menu**.
-- **Safe Offline App (PWA):** Works offline and shows a clean **Check for update** option next to the version number in the **`☰` Menu**.
+1. **Open the live link above** on your phone or laptop — explore the built-in 24-person example family first (try tapping anyone, searching a name, or playing the quick **Quiz** inside **How Related?**).
+2. **Start your family:** Tap **Edit** at the top right, then choose **Start Blank Tree** (or open **`☰` Menu → Import spreadsheet** to upload your whole family from Excel/CSV in seconds).
+3. **Save & share:** Sign in with Google to save privately inside your own Google Sheet, share a password-locked **view-only link** with relatives, or tap **Download / Print** to save a neat **A4 PDF** with a short memorable password (like `PAN92`).
+
+> **Want to add your own screenshots here?** Create a `docs/screenshots/` folder in your repo, upload phone/laptop pictures (e.g. `home.png`, `mobile.png`, `pdf.png`), and add `![ApnaParivar home](docs/screenshots/home.png)` right below this note.
+
+---
+
+## What's Inside `v11.0`
+
+- **Laptop & Phone Parity:** Interactive dot-grid tree on laptop (`>= 768px`) and a smooth scrolling vertical thread on phone (`< 768px`).
+- **Swipe-Down Bottom Sheets Everywhere:** Every mobile sheet (PDF, Notes, Add/Edit Person, Confirm popups, Profile) supports real swipe-down to close.
+- **Simple, Memorable PDF Passwords:** **Generate** creates short 5–6 character codes from the person's name + birth year (e.g. `PAN92`, or `PAN26` with the current year) and remembers your last-used code on your own device — while keeping the internal PDF edit-lock strong.
+- **Import First, Template Second:** **Upload spreadsheet** sits right at the top, **Download template** below, and **Cancel / Import** share a balanced 50/50 bottom bar.
+- **Top-Row Update Check & Clean Language Switch:** Tap **↻ Update** right beside **English | हिन्दी** at the top of the **`☰` Menu**; maker credit and version stay clean at the bottom.
+- **Smart Search (`100%` Readable Zoom):** Searching highlights and zooms directly to the person with short hints (`s/o`, `d/o`, `h/o`, `w/o`). Profiles open only when you tap the card.
+- **Private Google Sheets & Encrypted Share Links:** Trees auto-check your Google Drive on sign-in, and view-only `?family=` links are locked with AES-256-GCM encryption in your browser before saving online.
+- **Interactive Relationship Quiz:** Open **`☰` Menu → Relationship Finder → Quiz** for a fun 1-tap *"Who is X to Y?"* mini-game on any family tree.
+- **Automatic 3-Day Festive Touches:** Subtle non-blocking seasonal greetings & particles turn on and off automatically for 3 days around major festivals (day before, festival day, day after — e.g. Dec 24–26 Christmas snow, Dec 31–Jan 2 New Year sparkles, Diwali glow, Holi, Eid, Independence Day). Dismissible anytime with one tap.
+- **Simple `♂` / `♀` Symbols:** Cards show clean subtle line symbols beside known names. Currently ApnaParivar includes **Male** and **Female** options by default; feel free to fork and customize if you need more categories.
+- **Installable Offline App (PWA):** Searches in your phone's app drawer using the full name **`ApnaParivar: Family Tree Maker`** while keeping **`ApnaParivar`** short under the icon.
 
 ---
 
 ## Privacy & Safety
 
 - **No secret keys in code:** Zero Gemini/LLM calls, zero paid backends, zero private credentials.
-- **Demo data only in this repo:** The built-in 24-person example family uses fictional names and generated portraits. Real family data stays only on your device or inside your own private Google Sheet.
+- **Demo data only in this repo:** The built-in example family uses fictional names and generated portraits. Real family data stays only on your device or inside your own private Google Sheet.
 - **Do NOT upload these to GitHub:**
   - `firebase-applet-config.json`
   - `public/assets/aistudio/`
@@ -57,21 +68,21 @@ npm run dev
 npm run build
 ```
 
-### Publishing on GitHub Pages
-1. Open this repo: **[https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker](https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker)**
+### Publish on GitHub Pages
+1. Open **[https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker](https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker)**
 2. Keep **Settings → Pages → Source** set to **GitHub Actions**.
 3. For Google Sign-In on the live site, add your `VITE_FIREBASE_*` keys under **Settings → Secrets and variables → Actions**, and add **`pankajkukreti.github.io`** under **Firebase Console → Authentication → Settings → Authorized domains**.
 4. After each push, wait ~1–2 minutes and open:
    **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
-5. Confirm the bottom of the **`☰` Menu** shows **`v10.1 · 22 Dec 2026`**.
+5. Confirm the bottom of the **`☰` Menu** shows **`v11.0 · 24 Dec 2026`**.
 
 ---
 
-## Guide for Humans & AI Tools
+## Documentation Map
 
-| File | What it is for |
+| File | Purpose |
 | --- | --- |
-| **`README.md`** | Quick overview, the one live link, and setup steps |
-| **`RULES.md`** | All product & coding rules to follow before changing code |
-| **`PROJECT_HANDOFF.md`** | File map and short update history |
-| **`DESIGN.md`** | Colors, spacing, fonts, and desktop/mobile layout rules |
+| **`README.md`** | Big live link, 3-step guide for new families, and setup steps |
+| **`RULES.md`** | All product, style, UX, and coding rules (including `v11.0` style guide) |
+| **`PROJECT_HANDOFF.md`** | File map and short release history |
+| **`DESIGN.md`** | Colors, typography, spacing, and layout tokens |

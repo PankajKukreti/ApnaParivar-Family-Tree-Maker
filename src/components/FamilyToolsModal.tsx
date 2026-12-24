@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarHeart, Check, GitFork, Share2, X } from 'lucide-react';
+import { CalendarHeart, Check, GitFork, Share2, Sparkles, X } from 'lucide-react';
 import { FamilyTreeData } from '../types/family';
 import { formatFullName, getChildrenIdsForPerson, getParentIds } from '../utils/lineage';
 import { describeRelationship, getUpcomingFamilyDates } from '../utils/relationships';
@@ -8,7 +8,7 @@ import { AvatarCircle } from './AvatarCircle';
 
 interface FamilyToolsModalProps {
   data: FamilyTreeData;
-  initialTab?: 'relationship' | 'dates';
+  initialTab?: 'relationship' | 'dates' | 'quiz';
   initialFromId?: string | null;
   onJumpToPerson: (personId: string) => void;
   onClose: () => void;
@@ -44,16 +44,63 @@ export function FamilyToolsModal({
     return { from: startId, to: peerId };
   }, [data, initialFromId, peopleList]);
 
-  const [tab, setTab] = useState<'relationship' | 'dates'>(initialTab);
+  const [tab, setTab] = useState<'relationship' | 'dates' | 'quiz'>(initialTab);
   const [fromId, setFromId] = useState<string>(defaultPair.from);
   const [toId, setToId] = useState<string>(defaultPair.to);
   const [birthdayPersonId, setBirthdayPersonId] = useState<string>(defaultPair.from);
   const [sharedKind, setSharedKind] = useState<'rel' | 'dates' | null>(null);
+  const [quizRound, setQuizRound] = useState(0);
+  const [quizChoice, setQuizChoice] = useState<string | null>(null);
+  const [quizScore, setQuizScore] = useState({ correct: 0, total: 0 });
 
   const relationship = useMemo(
     () => (fromId && toId ? describeRelationship(data, fromId, toId) : null),
     [data, fromId, toId]
   );
+
+  const quizQuestion = useMemo(() => {
+    if (peopleList.length < 3) return null;
+    const pool = peopleList.filter((p) => !/^not known$/i.test(p.name.trim()));
+    if (pool.length < 3) return null;
+    const maxTries = 24;
+    for (let t = 0; t < maxTries; t++) {
+      const aIdx = (quizRound * 7 + t * 3) % pool.length;
+      const bIdx = (quizRound * 11 + t * 5 + 1) % pool.length;
+      if (aIdx === bIdx) continue;
+      const pA = pool[aIdx];
+      const pB = pool[bIdx];
+      const rel = describeRelationship(data, pA.id, pB.id);
+      if (!rel || !rel.title || /same person|not connected/i.test(rel.title)) continue;
+      const distractorsPool = [
+        'Grandfather',
+        'Grandmother',
+        'Uncle',
+        'Aunt',
+        'Cousin',
+        'Father',
+        'Mother',
+        'Brother',
+        'Sister',
+        'Nephew',
+        'Niece',
+        'Spouse',
+        'Son',
+        'Daughter',
+      ];
+      const lowerAnswer = rel.title.toLowerCase();
+      const picks = distractorsPool.filter((d) => d.toLowerCase() !== lowerAnswer);
+      const chosenDistractors = [
+        picks[(quizRound + t) % picks.length],
+        picks[(quizRound + t + 3) % picks.length],
+        picks[(quizRound + t + 7) % picks.length],
+      ];
+      const options = Array.from(new Set([rel.title, ...chosenDistractors])).slice(0, 4);
+      // Stable per-round shuffle
+      options.sort((x, y) => ((x.charCodeAt(0) + quizRound * 13) % 17) - ((y.charCodeAt(0) + quizRound * 13) % 17));
+      return { from: pA, to: pB, answer: rel.title, explanation: rel.explanation, options };
+    }
+    return null;
+  }, [data, peopleList, quizRound]);
 
   const dates = useMemo(() => getUpcomingFamilyDates(data), [data]);
 
@@ -100,12 +147,22 @@ export function FamilyToolsModal({
             <button
               type="button"
               onClick={() => setTab('dates')}
-              className={`h-8 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
                 tab === 'dates' ? 'bg-white text-[#1C1917] shadow-2xs' : 'text-[#66635E]'
               }`}
             >
               <CalendarHeart className="w-3.5 h-3.5" />
               Dates
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('quiz')}
+              className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                tab === 'quiz' ? 'bg-white text-[#14532D] shadow-2xs' : 'text-[#66635E]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Quiz
             </button>
           </div>
           <button
@@ -190,7 +247,7 @@ export function FamilyToolsModal({
                 </div>
               )}
             </div>
-          ) : (
+          ) : tab === 'dates' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs text-[#66635E]">
@@ -279,6 +336,96 @@ export function FamilyToolsModal({
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {quizQuestion ? (
+                <>
+                  <div className="flex items-center justify-between text-xs text-[#66635E]">
+                    <span>Guess how they&apos;re related</span>
+                    <span className="font-semibold text-[#14532D] tabular-nums">
+                      Score: {quizScore.correct}/{quizScore.total}
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[#F4F7F5] border border-[#DCE8E0] text-center space-y-2">
+                    <div className="flex items-center justify-center gap-3">
+                      <div className="flex flex-col items-center gap-1 min-w-0 max-w-[110px]">
+                        <AvatarCircle person={quizQuestion.from} size="md" />
+                        <span className="text-xs font-semibold text-[#1C1917] truncate w-full">
+                          {quizQuestion.from.name}
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold text-[#14532D] px-2">→</span>
+                      <div className="flex flex-col items-center gap-1 min-w-0 max-w-[110px]">
+                        <AvatarCircle person={quizQuestion.to} size="md" />
+                        <span className="text-xs font-semibold text-[#1C1917] truncate w-full">
+                          {quizQuestion.to.name}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[12.5px] text-[#44403C] pt-1">
+                      Who is <strong>{quizQuestion.to.name}</strong> to <strong>{quizQuestion.from.name}</strong>?
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {quizQuestion.options.map((opt) => {
+                      const answered = quizChoice !== null;
+                      const isRight = opt === quizQuestion.answer;
+                      const isPicked = opt === quizChoice;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          disabled={answered}
+                          onClick={() => {
+                            setQuizChoice(opt);
+                            setQuizScore((prev) => ({
+                              correct: prev.correct + (isRight ? 1 : 0),
+                              total: prev.total + 1,
+                            }));
+                          }}
+                          className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                            answered
+                              ? isRight
+                                ? 'bg-[#EEF5F0] border-[#14532D] text-[#14532D]'
+                                : isPicked
+                                  ? 'bg-[#FEF2F2] border-[#FCA5A5] text-[#991B1B]'
+                                  : 'bg-[#F7F7F5] border-[#E5E5E0] text-[#8C8880]'
+                              : 'bg-white border-[#D4D4CE] hover:border-[#14532D] text-[#1C1917]'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {quizChoice !== null && (
+                    <div className="space-y-2.5 text-center">
+                      <p className="text-xs text-[#44403C]">
+                        {quizChoice === quizQuestion.answer ? 'Spot on! ' : `It's ${quizQuestion.answer}. `}
+                        {quizQuestion.explanation}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuizChoice(null);
+                          setQuizRound((r) => r + 1);
+                        }}
+                        className="w-full min-h-[44px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+                      >
+                        Next question
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-[#66635E] text-center py-6">
+                  Add at least 3 connected family members to play the quiz.
+                </p>
               )}
             </div>
           )}

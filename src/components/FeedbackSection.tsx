@@ -1,15 +1,7 @@
 import React, { useState } from 'react';
-import { Send } from 'lucide-react';
-import { FeedbackEntry } from '../types/family';
-import {
-  STORAGE_KEYS,
-  checkCooldown,
-  generateId,
-  loadFeedback,
-  markCooldown,
-  sanitizeText,
-  saveFeedback,
-} from '../utils/storage';
+import { CheckCircle2, Copy, Mail, RotateCcw } from 'lucide-react';
+import { openFeedbackEmail } from '../utils/i18n';
+import { copyToClipboard, sanitizeText } from '../utils/storage';
 
 interface FeedbackSectionProps {
   compact?: boolean;
@@ -20,39 +12,33 @@ export function FeedbackSection({ compact = false, embedded = false }: FeedbackS
   const [category, setCategory] = useState<'suggestion' | 'bug' | 'general'>('suggestion');
   const [message, setMessage] = useState('');
   const [honeypot, setHoneypot] = useState('');
-  const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [savedCount, setSavedCount] = useState(() => loadFeedback().length);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ category: 'suggestion' | 'bug' | 'general'; message: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setStatus(null);
+    setError(null);
     if (honeypot) return;
-    const wait = checkCooldown(STORAGE_KEYS.LAST_FEEDBACK_TS, 20000);
-    if (wait > 0) {
-      setStatus({ kind: 'err', text: `Please wait ${wait}s before sending again.` });
-      return;
-    }
     const clean = sanitizeText(message, 400);
     if (clean.length < 5) {
-      setStatus({ kind: 'err', text: 'Please write a short note first.' });
+      setError('Please write a short note first.');
       return;
     }
-    const entry: FeedbackEntry = {
-      id: generateId('fb'),
-      category,
-      message: clean,
-      createdAt: new Date().toISOString(),
-    };
-    const next = [entry, ...loadFeedback()];
-    const result = saveFeedback(next);
-    if (!result.ok) {
-      setStatus({ kind: 'err', text: result.error || 'Could not save your note.' });
-      return;
-    }
-    markCooldown(STORAGE_KEYS.LAST_FEEDBACK_TS);
+    openFeedbackEmail(category, clean);
+    setSent({ category, message: clean });
     setMessage('');
-    setSavedCount(next.length);
-    setStatus({ kind: 'ok', text: 'Thanks — your note is saved on this device.' });
+    setCopied(false);
+  };
+
+  const handleCopy = async () => {
+    if (!sent) return;
+    const label = sent.category.charAt(0).toUpperCase() + sent.category.slice(1);
+    const ok = await copyToClipboard(`[${label}] ${sent.message}`);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   return (
@@ -62,70 +48,104 @@ export function FeedbackSection({ compact = false, embedded = false }: FeedbackS
       className={compact || embedded ? 'w-full' : 'w-full max-w-4xl mx-auto no-print py-8'}
     >
       {!compact && (
-        <>
-          <h2 id="feedback-heading" className="font-display text-xl font-semibold text-[#1C1917] mb-1">
+        <div className="mb-5">
+          <h2 id="feedback-heading" className="font-display text-2xl font-semibold text-[#1C1917] mb-1.5">
             Feedback
           </h2>
-          <p className="text-sm text-[#66635E] mb-4">
-            Share an idea or report something that felt confusing. Saved privately on this device.
+          <p className="text-sm text-[#66635E] leading-relaxed">
+            Found something confusing or have an idea? Send it straight to Pankaj.
           </p>
-        </>
-      )}
-      <form onSubmit={handleSubmit} className={compact ? 'space-y-3' : 'bg-[#F7F7F5] border border-[#E5E5E0] rounded-2xl p-4 space-y-3'}>
-        <input
-          type="text"
-          name="company_url"
-          value={honeypot}
-          onChange={(e) => setHoneypot(e.target.value)}
-          tabIndex={-1}
-          autoComplete="off"
-          aria-hidden="true"
-          className="hidden"
-        />
-        <div className="flex flex-wrap gap-2">
-          {(['suggestion', 'bug', 'general'] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategory(cat)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium capitalize border cursor-pointer ${
-                category === cat
-                  ? 'bg-[#14532D] text-white border-[#14532D]'
-                  : 'bg-white text-[#44403C] border-[#E5E5E0] hover:bg-[#F7F7F5]'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
         </div>
-        <textarea
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          maxLength={400}
-          rows={3}
-          placeholder="What worked well or what should we improve?"
-          className="w-full px-3.5 py-2.5 rounded-xl border border-[#E5E5E0] bg-white text-sm resize-none"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      )}
+
+      {sent ? (
+        <div className="rounded-2xl bg-[#F2F8F4] border border-[#CBE0D1] p-5 sm:p-6 text-center space-y-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-white border border-[#CBE0D1] text-[#14532D] flex items-center justify-center mx-auto shadow-2xs">
+            <CheckCircle2 className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="font-display text-lg font-semibold text-[#1C1917]">
+              Thank you for your feedback!
+            </h3>
+            <p className="text-xs sm:text-sm text-[#4F5D52] leading-relaxed max-w-md mx-auto">
+              Your email app should open with your message ready to send. If it didn&rsquo;t open, copy it below.
+            </p>
+          </div>
+          <div className="rounded-xl bg-white border border-[#DCE8E0] px-3.5 py-2.5 text-left text-xs text-[#1C1917] whitespace-pre-wrap max-w-md mx-auto">
+            {sent.message}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleCopy()}
+              className="min-h-[42px] px-4 rounded-xl bg-white border border-[#CBE0D1] hover:bg-[#FAFBF9] text-xs font-semibold text-[#14532D] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              {copied ? 'Copied!' : 'Copy message'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSent(null);
+                setError(null);
+              }}
+              className="min-h-[42px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Write another
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <input
+            type="text"
+            name="company_url"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="hidden"
+          />
+          <div className="flex flex-wrap gap-2">
+            {(['suggestion', 'bug', 'general'] as const).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold capitalize border cursor-pointer ${
+                  category === cat
+                    ? 'bg-[#14532D] text-white border-[#14532D]'
+                    : 'bg-[#FAF9F7] text-[#44403C] border-[#E5E5E0] hover:bg-[#F2F0EA]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={message}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              if (error) setError(null);
+            }}
+            maxLength={400}
+            rows={4}
+            placeholder="What worked well or what should we improve?"
+            className="w-full px-4 py-3 rounded-2xl border border-[#E5E5E0] bg-[#FAF9F7] focus:bg-white text-sm resize-none focus:outline-none focus:border-[#14532D]"
+          />
+          {error && <p className="text-xs text-[#991B1B]">{error}</p>}
           <button
             type="submit"
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-[#14532D] text-white text-sm font-medium hover:bg-[#166534] flex items-center gap-2 cursor-pointer"
+            disabled={message.trim().length < 5}
+            className="btn-disabled-clean min-h-[44px] px-5 py-2 rounded-xl bg-[#14532D] text-white text-sm font-semibold hover:bg-[#166534] inline-flex items-center gap-2 cursor-pointer"
           >
-            <Send className="w-4 h-4" />
-            Save Note
+            <Mail className="w-4 h-4" />
+            Send feedback
           </button>
-          {savedCount > 0 && (
-            <span className="text-xs text-[#66635E] tabular-nums">
-              {savedCount} saved
-            </span>
-          )}
-        </div>
-        {status && (
-          <p className={`text-xs ${status.kind === 'ok' ? 'text-[#14532D]' : 'text-[#991B1B]'}`}>
-            {status.text}
-          </p>
-        )}
-      </form>
+        </form>
+      )}
     </section>
   );
 }

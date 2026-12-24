@@ -201,6 +201,11 @@ export function MobileTreeView({
     const pid = scrollToPersonRequest.personId;
     if (!data.people[pid]) return;
 
+    // Close mobile keyboard immediately so it never covers the matched card after scrolling
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     // Make sure person is rendered on the current tab (My line only renders direct family + roots)
     const needsTabSwitch =
       (activeGenFilter === 'me' && !myLineIds.has(pid)) ||
@@ -213,7 +218,6 @@ export function MobileTreeView({
       preserveVisibleCountRef.current = true;
       setActiveGenFilter('all');
     } else if (activeGenFilter === 'me') {
-      // Even if person is in myLineIds (e.g., sibling/spouse of ancestor), switch to Everyone if card isn't mounted
       const mountedOnMe = Boolean(cardRefs.current[pid]);
       if (!mountedOnMe) {
         preserveVisibleCountRef.current = true;
@@ -230,24 +234,33 @@ export function MobileTreeView({
     pendingScrollIdRef.current = pid;
     let attempts = 0;
     let timerId: number | null = null;
+    let settleId: number | null = null;
+    const scrollToNode = (node: HTMLElement) => {
+      node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Re-align gently once mobile keyboard finishes collapsing
+      settleId = window.setTimeout(() => {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 280);
+    };
     const tryScroll = () => {
       const targetId = pendingScrollIdRef.current;
       if (!targetId) return;
       const node = cardRefs.current[targetId];
       if (node) {
         pendingScrollIdRef.current = null;
-        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        requestAnimationFrame(() => scrollToNode(node));
         return;
       }
-      if (attempts++ < 10) {
-        timerId = window.setTimeout(tryScroll, 60);
+      if (attempts++ < 16) {
+        timerId = window.setTimeout(tryScroll, 70);
       } else {
         pendingScrollIdRef.current = null;
       }
     };
-    timerId = window.setTimeout(tryScroll, 60);
+    timerId = window.setTimeout(tryScroll, 140);
     return () => {
       if (timerId !== null) window.clearTimeout(timerId);
+      if (settleId !== null) window.clearTimeout(settleId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToPersonRequest?.nonce]);
@@ -489,7 +502,18 @@ export function MobileTreeView({
 
             <div className="min-w-0 flex-1">
               <p className="text-[14px] font-semibold text-[#1C1917] leading-snug break-words flex flex-wrap items-center gap-1.5">
-                <span>{formatFullName(person)}</span>
+                <span>
+                  {formatFullName(person)}
+                  {!unknown && (
+                    <span
+                      style={{ color: person.gender === 'female' ? '#9A5D72' : '#4A6B8A' }}
+                      className="ml-1 text-[12px] font-semibold opacity-80"
+                      aria-hidden="true"
+                    >
+                      {person.gender === 'female' ? '♀' : '♂'}
+                    </span>
+                  )}
+                </span>
                 {!unknown && person.nickname && (
                   <span className="font-normal text-[11.5px] text-[#78746E]">
                     ({person.nickname})
@@ -583,6 +607,15 @@ export function MobileTreeView({
                   {!COMPACT_CARDS && <AvatarCircle person={sp} size="xs" />}
                   <span className="min-w-0 flex-1 text-[12.5px] font-medium text-[#1C1917] truncate">
                     {formatFullName(sp)}
+                    {!spUnknown && (
+                      <span
+                        style={{ color: sp.gender === 'female' ? '#9A5D72' : '#4A6B8A' }}
+                        className="ml-1 text-[11px] font-semibold opacity-80"
+                        aria-hidden="true"
+                      >
+                        {sp.gender === 'female' ? '♀' : '♂'}
+                      </span>
+                    )}
                     {!spUnknown && sp.nickname && (
                       <span className="font-normal text-[11px] text-[#78746E] ml-1">({sp.nickname})</span>
                     )}
@@ -653,13 +686,20 @@ export function MobileTreeView({
 
     const isCollapsed = collapsedIds.has(person.id);
     const hasSelection = Boolean(selection.selectedId);
-    const parentInLine = !hasSelection || selection.highlightedPersonIds.has(person.id);
-    const anyChildInLine =
-      !hasSelection || children.some((c) => selection.highlightedPersonIds.has(c.id));
-    const lineHighlighted = !hasSelection || (parentInLine && anyChildInLine) || anyChildInLine;
+    const personInLine = selection.highlightedPersonIds.has(person.id);
+    const childInLine = children.some((c) => selection.highlightedPersonIds.has(c.id));
+    const lineHighlighted = !hasSelection || (personInLine && childInLine);
     const lineTheme = THREAD_LINE_COLORS[Math.min(depth, THREAD_LINE_COLORS.length - 1)];
-    const borderColor = lineHighlighted ? lineTheme.border : '#DCDCD6';
-    const dotColor = lineHighlighted ? lineTheme.dot : '#DCDCD6';
+    const borderColor = !hasSelection
+      ? lineTheme.border
+      : lineHighlighted
+        ? '#14532D'
+        : '#DCDCD6';
+    const dotColor = !hasSelection
+      ? lineTheme.dot
+      : lineHighlighted
+        ? '#14532D'
+        : '#DCDCD6';
     const indentClass = depth === 0 ? 'ml-3 pl-3' : depth === 1 ? 'ml-2 pl-2.5' : 'ml-1.5 pl-2';
 
     return (
@@ -913,8 +953,8 @@ export function MobileTreeView({
           )}
         </div>
 
-        {/* Vertical Family Thread Cards */}
-        <div className="space-y-2.5">
+        {/* Vertical Family Thread Cards (smooth squeeze-in glide when switching tabs/generations) */}
+        <div key={String(activeGenFilter)} className="space-y-2.5 tab-glide-in">
           {activeGenFilter === 'all' ? (
             groupedRoots.map((root) => renderBranchThread(root, 0, new Set<string>()))
           ) : activeGenFilter === 'me' && myLineSections ? (

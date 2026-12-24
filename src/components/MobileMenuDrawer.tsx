@@ -9,7 +9,6 @@ import {
   GitFork,
   HelpCircle,
   Inbox,
-  Languages,
   Link2,
   Lock,
   LogIn,
@@ -135,8 +134,6 @@ export function MobileMenuDrawer({
   copyRequestLabel = 'Ask for a copy',
   onLockViewer,
 }: MobileMenuDrawerProps) {
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmBlank, setConfirmBlank] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authNote, setAuthNote] = useState<{
     message: string;
@@ -153,8 +150,6 @@ export function MobileMenuDrawer({
   const resolvedDownloadLabel = downloadLabel || t(lang, 'downloadPdf');
 
   const runAndClose = (fn?: () => void) => {
-    setConfirmReset(false);
-    setConfirmBlank(false);
     onClose();
     fn?.();
   };
@@ -278,19 +273,38 @@ export function MobileMenuDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
-          {/* Language switch right at the top (first fold, always visible without scrolling!) */}
-          {onChangeLang && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white border border-[#EFECE6]">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#57544F] shrink-0">
-                <Languages className="w-3.5 h-3.5 text-[#14532D]" />
-                {t(lang, 'language')}
-              </span>
-              <div className="inline-flex p-0.5 rounded-xl bg-[#F4F3EE] border border-[#E5E5E0]">
+          {/* Top row: compact Update check + English / हिन्दी switch (no redundant "Language" label) */}
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl bg-white border border-[#EFECE6]">
+            <button
+              type="button"
+              onClick={() => void handleCheckUpdate()}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                updateStatus === 'updated'
+                  ? 'bg-[#EEF5F0] border-[#14532D]/30 text-[#14532D]'
+                  : updateStatus === 'latest'
+                    ? 'bg-[#EEF5F0] border-[#CBE0D1] text-[#14532D]'
+                    : 'bg-[#F7F6F2] hover:bg-[#ECEAE3] border-[#E6E3DC] text-[#44403C]'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+              {updateStatus === 'checking'
+                ? 'Checking…'
+                : updateStatus === 'latest'
+                  ? 'Up to date'
+                  : updateStatus === 'updated'
+                    ? 'Updating…'
+                    : updateStatus === 'offline'
+                      ? 'Offline'
+                      : 'Update'}
+            </button>
+
+            {onChangeLang && (
+              <div className="inline-flex p-0.5 rounded-xl bg-[#F4F3EE] border border-[#E5E5E0] shrink-0">
                 <button
                   type="button"
                   aria-pressed={lang === 'en'}
                   onClick={() => onChangeLang('en')}
-                  className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     lang === 'en'
                       ? 'bg-[#14532D] text-white shadow-2xs'
                       : 'text-[#44403C] hover:text-[#1C1917]'
@@ -302,7 +316,7 @@ export function MobileMenuDrawer({
                   type="button"
                   aria-pressed={lang === 'hi'}
                   onClick={() => onChangeLang('hi')}
-                  className={`h-7 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
                     lang === 'hi'
                       ? 'bg-[#14532D] text-white shadow-2xs'
                       : 'text-[#44403C] hover:text-[#1C1917]'
@@ -311,8 +325,8 @@ export function MobileMenuDrawer({
                   हिन्दी
                 </button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Account & single Google Sheets entry point (Sign out lives quietly at the bottom!) */}
           {!isViewer && onGoogleSignIn && (
@@ -644,75 +658,25 @@ export function MobileMenuDrawer({
               <SectionHeading label={t(lang, 'sectionManage')} />
               <div className="space-y-2 pb-2">
                 {onStartBlankTree && (
-                  !confirmBlank ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmBlank(true);
-                        setConfirmReset(false);
-                      }}
-                      className={rowCls}
-                    >
-                      <FilePlus2 className="w-4 h-4 text-[#14532D] shrink-0" />
-                      {t(lang, 'startBlank')}
-                    </button>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-[#F4F7F5] border border-[#DCE8E0] space-y-2">
-                      <p className="text-xs text-[#1C1917]">Clear all cards? (Undo works anytime.)</p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => runAndClose(onStartBlankTree)}
-                          className="flex-1 min-h-[38px] rounded-xl bg-[#14532D] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmBlank(false)}
-                          className="flex-1 min-h-[38px] rounded-xl bg-white border border-[#E5E5E0] text-xs text-[#44403C] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(onStartBlankTree)}
+                    className={rowCls}
+                  >
+                    <FilePlus2 className="w-4 h-4 text-[#14532D] shrink-0" />
+                    {t(lang, 'startBlank')}
+                  </button>
                 )}
 
                 {onResetSample && (
-                  !confirmReset ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmReset(true);
-                        setConfirmBlank(false);
-                      }}
-                      className="w-full min-h-[44px] px-3.5 rounded-2xl text-left text-[13.5px] font-medium text-[#991B1B] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] flex items-center gap-3 cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4 shrink-0" />
-                      {t(lang, 'resetExample')}
-                    </button>
-                  ) : (
-                    <div className="p-3 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] space-y-2">
-                      <p className="text-xs text-[#991B1B]">Replace with the example family?</p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => runAndClose(onResetSample)}
-                          className="flex-1 min-h-[38px] rounded-xl bg-[#991B1B] text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Yes
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmReset(false)}
-                          className="flex-1 min-h-[38px] rounded-xl bg-white border border-[#E5E5E0] text-xs text-[#44403C] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )
+                  <button
+                    type="button"
+                    onClick={() => runAndClose(onResetSample)}
+                    className="w-full min-h-[44px] px-3.5 rounded-2xl text-left text-[13.5px] font-medium text-[#991B1B] bg-white hover:bg-[#FEF2F2] border border-[#FECACA] flex items-center gap-3 cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    {t(lang, 'resetExample')}
+                  </button>
                 )}
               </div>
             </>
@@ -729,40 +693,24 @@ export function MobileMenuDrawer({
             {t(lang, 'shareApp')}
           </button>
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[#78746E]">
-            <span className="truncate">
-              By <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
-              {appVersion ? <span className="ml-1 text-[#9C968D]">· {appVersion}</span> : null}
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleCheckUpdate()}
-              className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-[#57544F] hover:text-[#14532D] cursor-pointer"
-            >
-              <RefreshCw className={`w-3 h-3 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
-              {updateStatus === 'checking'
-                ? 'Checking…'
-                : updateStatus === 'latest'
-                  ? 'Up to date'
-                  : updateStatus === 'updated'
-                    ? 'Updating…'
-                    : updateStatus === 'offline'
-                      ? 'Offline'
-                      : t(lang, 'checkForUpdate')}
-            </button>
-          </div>
-
           {!isViewer && googleUser && onGoogleSignOut && (
             <button
               type="button"
               disabled={authBusy}
               onClick={() => void handleSignOutClick()}
-              className="w-full h-9 rounded-xl text-xs font-medium text-[#78746E] hover:text-[#991B1B] hover:bg-[#FEF2F2] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className="w-full h-11 rounded-2xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#991B1B] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" />
               {t(lang, 'signOut')}
             </button>
           )}
+
+          <div className="pt-1.5 border-t border-[#F2EFE9] text-center">
+            <span className="text-[11.5px] text-[#66635E] leading-snug">
+              By <strong className="text-[#1C1917] font-semibold">Pankaj Kukreti</strong>
+              {appVersion ? <span className="ml-1.5 text-[#8A857C]">· {appVersion}</span> : null}
+            </span>
+          </div>
         </div>
       </aside>
     </div>

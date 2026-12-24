@@ -123,6 +123,8 @@ export function MemberDrawer({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const fullScrollRef = useRef<HTMLDivElement>(null);
+  const [sheetDragY, setSheetDragY] = useState(0);
 
   useEffect(() => {
     setEditingName(false);
@@ -172,7 +174,8 @@ export function MemberDrawer({
   const unknownName = isUnknownName(person.name);
   const isPinnedMe = Boolean(pinnedMeId && pinnedMeId === personId);
   const relationToMe = pinnedMeId ? getShortRelationLabel(data, pinnedMeId, personId) : null;
-  const coverSrc = person.coverUrl || getDefaultCoverForPerson(person.id);
+  const isExampleMember = isExampleFamilyPerson(person.id);
+  const coverSrc = person.coverUrl || (isExampleMember ? getDefaultCoverForPerson(person.id) : null);
   const lifespanText = getLifespanText(person);
   const shortOrder = getShortBirthOrderText(data, personId);
   const parentIds = getParentIds(data, personId);
@@ -294,14 +297,30 @@ export function MemberDrawer({
   const handleSheetTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1) return;
     touchStartYRef.current = e.touches[0].clientY;
+    setSheetDragY(0);
+  };
+
+  const handleSheetTouchMove = (e: React.TouchEvent, requireScrollTop = false) => {
+    const startY = touchStartYRef.current;
+    if (startY === null || e.touches.length !== 1) return;
+    if (requireScrollTop && fullScrollRef.current && fullScrollRef.current.scrollTop > 2) {
+      touchStartYRef.current = null;
+      setSheetDragY(0);
+      return;
+    }
+    const dy = e.touches[0].clientY - startY;
+    if (dy > 0) {
+      setSheetDragY(Math.min(dy * 0.72, 160));
+    }
   };
 
   const handleSheetTouchEnd = (e: React.TouchEvent) => {
     const startY = touchStartYRef.current;
     touchStartYRef.current = null;
+    setSheetDragY(0);
     if (startY === null || e.changedTouches.length !== 1) return;
     const dy = e.changedTouches[0].clientY - startY;
-    if (Math.abs(dy) < 42) return;
+    if (Math.abs(dy) < 38) return;
     if (dy < 0 && isMobilePeek) {
       onChangeMobileSheetMode?.('full');
     } else if (dy > 0) {
@@ -326,21 +345,27 @@ export function MemberDrawer({
 
       <aside
         aria-label="Selected family member profile"
-        className={`fixed z-50 flex flex-col overflow-hidden smooth-500 no-print bg-white inset-x-0 bottom-0 rounded-t-3xl rounded-b-none shadow-2xl border-t border-[#E5E5E0] md:border md:floating-pill md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
-          isMobilePeek ? 'max-h-[58vh]' : 'max-h-[92vh]'
+        style={sheetDragY > 0 ? { transform: `translateY(${sheetDragY}px)`, transition: 'none' } : undefined}
+        className={`sheet-slide-up fixed z-50 flex flex-col overflow-hidden smooth-500 no-print bg-white inset-x-0 bottom-0 rounded-t-3xl rounded-b-none shadow-2xl border-t border-[#E5E5E0] md:border md:floating-pill md:z-40 md:left-auto md:bottom-4 md:right-4 md:w-[388px] md:max-h-none md:rounded-2xl ${
+          isMobilePeek ? 'max-h-[60vh]' : 'max-h-[92vh]'
         } ${showDemoBanner ? 'md:top-[90px]' : 'md:top-[72px]'}`}
       >
         {/* Single clean mobile drag handle + single close × (swipe up to expand, down to collapse/close) */}
         <div
           onTouchStart={handleSheetTouchStart}
+          onTouchMove={(e) => handleSheetTouchMove(e, false)}
           onTouchEnd={handleSheetTouchEnd}
-          className="md:hidden sticky top-0 z-20 bg-white pt-2 pb-1.5 px-4 flex flex-col items-center shrink-0 touch-none"
+          onTouchCancel={() => {
+            touchStartYRef.current = null;
+            setSheetDragY(0);
+          }}
+          className="md:hidden sticky top-0 z-20 bg-white pt-2.5 pb-2 px-4 flex flex-col items-center shrink-0 touch-none"
         >
           <button
             type="button"
             onClick={() => onChangeMobileSheetMode?.(isMobilePeek ? 'full' : 'peek')}
             aria-label={isMobilePeek ? 'Expand profile' : 'Minimize profile'}
-            className="w-12 h-3 flex items-center justify-center cursor-pointer"
+            className="w-16 h-4 flex items-center justify-center cursor-pointer"
           >
             <span className="w-10 h-1 rounded-full bg-[#D6D3CB]" />
           </button>
@@ -348,7 +373,7 @@ export function MemberDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute top-2 right-2.5 w-9 h-9 rounded-full text-[#57544F] hover:bg-[#F5F5F1] flex items-center justify-center cursor-pointer"
+            className="absolute top-1.5 right-2.5 w-9 h-9 rounded-full text-[#57544F] hover:bg-[#F5F5F1] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -358,21 +383,28 @@ export function MemberDrawer({
         {isMobilePeek && (
           <div
             onTouchStart={handleSheetTouchStart}
+            onTouchMove={(e) => handleSheetTouchMove(e, false)}
             onTouchEnd={handleSheetTouchEnd}
+            onTouchCancel={() => {
+              touchStartYRef.current = null;
+              setSheetDragY(0);
+            }}
             className="md:hidden overflow-y-auto bg-white pb-5"
           >
-            <div className="relative h-14 w-full bg-[#ECECE6] overflow-hidden">
-              <img src={coverSrc} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-            </div>
-            <div className="px-4 -mt-7 relative z-10 space-y-3">
-              <div className="flex items-end gap-3">
-                <div className="rounded-full ring-[3px] ring-white shadow-sm bg-white shrink-0">
+            {coverSrc && (
+              <div className="relative h-14 w-full bg-[#ECECE6] overflow-hidden">
+                <img src={coverSrc} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+              </div>
+            )}
+            <div className={`px-4 relative z-10 space-y-3 ${coverSrc ? 'pt-2.5' : 'pt-1'}`}>
+              <div className="flex items-start gap-3">
+                <div className={`rounded-full ring-[3px] ring-white shadow-sm bg-white shrink-0 ${coverSrc ? '-mt-9' : ''}`}>
                   <AvatarCircle person={person} size="md" />
                 </div>
-                <div className="min-w-0 flex-1 pb-0.5">
+                <div className="min-w-0 flex-1 pt-0.5">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h2 className="font-display text-[19px] font-semibold text-[#1C1917] leading-tight truncate">
+                    <h2 className="font-display text-[19px] font-semibold text-[#1C1917] leading-snug break-words">
                       {fullName}
                     </h2>
                     {relationToMe && (
@@ -441,17 +473,33 @@ export function MemberDrawer({
           </div>
         )}
 
-        <div className={`${isMobilePeek ? 'hidden md:block' : 'block'} flex-1 overflow-y-auto bg-white pb-8 md:pb-0 md:bg-transparent`}>
-          {/* 1. Profile Cover Photo Banner */}
-          <div className="relative h-32 md:h-28 w-full bg-[#ECECE6] overflow-hidden shrink-0">
-            <img
-              src={coverSrc}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/22 via-transparent to-black/10 pointer-events-none" />
+        <div
+          ref={fullScrollRef}
+          onTouchStart={(e) => {
+            if (fullScrollRef.current && fullScrollRef.current.scrollTop <= 2) {
+              handleSheetTouchStart(e);
+            }
+          }}
+          onTouchMove={(e) => handleSheetTouchMove(e, true)}
+          onTouchEnd={handleSheetTouchEnd}
+          onTouchCancel={() => {
+            touchStartYRef.current = null;
+            setSheetDragY(0);
+          }}
+          className={`${isMobilePeek ? 'hidden md:block' : 'block'} flex-1 overflow-y-auto bg-white pb-8 md:pb-0 md:bg-transparent`}
+        >
+          {/* 1. Profile Cover Photo Banner (calm muted gradient for real families without custom cover) */}
+          <div className="relative h-28 md:h-28 w-full bg-gradient-to-br from-[#EFECE5] via-[#F4F2EC] to-[#E8EFEA] overflow-hidden shrink-0">
+            {coverSrc && (
+              <img
+                src={coverSrc}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/15 via-transparent to-black/5 pointer-events-none" />
 
             <input
               ref={coverInputRef}
@@ -873,18 +921,18 @@ export function MemberDrawer({
                   </div>
                 )}
 
-                {/* Indented Thread Level 3: Children directly under You & Spouse */}
-                <div className="ml-2.5 pl-4 border-l-[1.5px] border-[#D4D3CC] space-y-1.5 pt-0.5">
-                  <div className="relative">
-                    <span
-                      className="absolute -left-4 top-2.5 w-3 h-[1.5px] bg-[#D4D3CC]"
-                      aria-hidden="true"
-                    />
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EEF4F0] border border-[#D8E5DC] text-[10.5px] font-medium text-[#3D6349]">
-                      Children
-                    </span>
-                  </div>
-                  {childIds.length > 0 ? (
+                {/* Indented Thread Level 3: Children directly under You & Spouse (hidden when 0 children to avoid confusion!) */}
+                {childIds.length > 0 && (
+                  <div className="ml-2.5 pl-4 border-l-[1.5px] border-[#D4D3CC] space-y-1.5 pt-0.5">
+                    <div className="relative">
+                      <span
+                        className="absolute -left-4 top-2.5 w-3 h-[1.5px] bg-[#D4D3CC]"
+                        aria-hidden="true"
+                      />
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EEF4F0] border border-[#D8E5DC] text-[10.5px] font-medium text-[#3D6349]">
+                        Children
+                      </span>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {childIds.map((id) => {
                         const rel = data.people[id];
@@ -901,16 +949,8 @@ export function MemberDrawer({
                         );
                       })}
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenAddChildren(personId)}
-                      className="block text-[11.5px] text-[#66635E] hover:text-[#14532D] border border-dashed border-[#D4D3CC] rounded-full px-3 py-1 cursor-pointer"
-                    >
-                      + Add children below
-                    </button>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Siblings sharing the same Parents line */}
                 {siblingIds.length > 0 && (

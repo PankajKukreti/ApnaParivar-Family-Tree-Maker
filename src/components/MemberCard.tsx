@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { Person } from '../types/family';
-import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, HORIZONTAL_PHOTO_CARDS, formatFullName } from '../utils/lineage';
+import { BranchTheme, CARD_HEIGHT, CARD_WIDTH, COMPACT_CARDS, HORIZONTAL_PHOTO_CARDS, formatFullName, isUnknownName } from '../utils/lineage';
 import { getResolvedPhotoUrl } from '../assets/sampleImages';
 import { isSafeImageUrl } from '../utils/storage';
 import { AvatarCircle } from './AvatarCircle';
@@ -71,6 +71,9 @@ export function MemberCard({
   onHoverChange,
 }: MemberCardProps) {
   const fullName = formatFullName(person);
+  const unknownName = isUnknownName(person.name);
+  const genderSymbol = unknownName ? '' : person.gender === 'female' ? '♀' : '♂';
+  const genderColor = person.gender === 'female' ? '#9A5D72' : '#4A6B8A';
   const dimmed = hasSelection && !isHighlighted;
   const shouldFadePrev = isPreviousSpouse && !isSelected && !isHighlighted && !dimmed;
   const isTight = COMPACT_CARDS || HORIZONTAL_PHOTO_CARDS;
@@ -153,6 +156,15 @@ export function MemberCard({
                     />
                   )}
                   {fullName}
+                  {genderSymbol && (
+                    <span
+                      style={{ color: genderColor }}
+                      className="ml-0.5 text-[9.5px] font-semibold opacity-80 align-middle"
+                      aria-hidden="true"
+                    >
+                      {genderSymbol}
+                    </span>
+                  )}
                 </span>
                 {roleLabel && (
                   <span
@@ -179,6 +191,15 @@ export function MemberCard({
                   />
                 )}
                 {fullName}
+                {genderSymbol && (
+                  <span
+                    style={{ color: genderColor }}
+                    className="ml-0.5 text-[9.5px] font-semibold opacity-80 align-middle"
+                    aria-hidden="true"
+                  >
+                    {genderSymbol}
+                  </span>
+                )}
               </span>
               {roleLabel && (
                 <span
@@ -211,6 +232,15 @@ export function MemberCard({
                 />
               )}
               {fullName}
+              {genderSymbol && (
+                <span
+                  style={{ color: genderColor }}
+                  className={`ml-1 font-semibold opacity-80 align-middle ${COMPACT_CARDS ? 'text-[9.5px]' : 'text-[11px]'}`}
+                  aria-hidden="true"
+                >
+                  {genderSymbol}
+                </span>
+              )}
             </span>
 
             {person.nickname && !COMPACT_CARDS && (
@@ -278,27 +308,41 @@ export function MemberCard({
           </button>
 
           {ghostSide !== 'none' && (
-            <button
-              type="button"
-              onClick={handleSideQuickAdd}
-              title={canAddSpouse ? 'Add spouse' : 'Add sibling'}
-              aria-label={canAddSpouse ? `Add spouse for ${fullName}` : `Add sibling for ${fullName}`}
-              style={{
-                left: ghostSide === 'right' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
-                right: ghostSide === 'left' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
-                top: isTight ? '6px' : '14px',
-                width: isTight ? '84px' : '108px',
-                height: `${CARD_HEIGHT - (isTight ? 12 : 28)}px`,
-              }}
-              className="quick-add-ghost absolute rounded-[18px] bg-white/80 backdrop-blur-[2px] border-[1.5px] border-dashed border-[#CFCFC8] hover:border-[#14532D]/60 hover:bg-[#F4F9F5]/95 text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer z-25"
-            >
-              <span className="w-8 h-8 rounded-full bg-[#F3F3EE] flex items-center justify-center">
-                <Plus className="w-4 h-4" />
-              </span>
-              <span className="text-[10.5px] font-medium">
-                {canAddSpouse ? 'Add spouse' : 'Add sibling'}
-              </span>
-            </button>
+            <>
+              {/* Invisible bridge spanning the gap so moving toward Add spouse/sibling never drops hover */}
+              <div
+                aria-hidden="true"
+                style={{
+                  left: ghostSide === 'right' ? `${CARD_WIDTH - 2}px` : undefined,
+                  right: ghostSide === 'left' ? `${CARD_WIDTH - 2}px` : undefined,
+                  top: '0px',
+                  width: `${isTight ? 14 : 24}px`,
+                  height: `${CARD_HEIGHT}px`,
+                }}
+                className="quick-add-bridge absolute z-20"
+              />
+              <button
+                type="button"
+                onClick={handleSideQuickAdd}
+                title={canAddSpouse ? 'Add spouse' : 'Add sibling'}
+                aria-label={canAddSpouse ? `Add spouse for ${fullName}` : `Add sibling for ${fullName}`}
+                style={{
+                  left: ghostSide === 'right' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
+                  right: ghostSide === 'left' ? `${CARD_WIDTH + (isTight ? 8 : 18)}px` : undefined,
+                  top: isTight ? '6px' : '14px',
+                  width: isTight ? '84px' : '108px',
+                  height: `${CARD_HEIGHT - (isTight ? 12 : 28)}px`,
+                }}
+                className="quick-add-ghost absolute rounded-[18px] bg-white/85 backdrop-blur-[2px] border-[1.5px] border-dashed border-[#CFCFC8] hover:border-[#14532D]/60 hover:bg-[#F4F9F5]/95 text-[#66635E] hover:text-[#14532D] flex flex-col items-center justify-center gap-1 cursor-pointer z-25"
+              >
+                <span className="w-8 h-8 rounded-full bg-[#F3F3EE] flex items-center justify-center">
+                  <Plus className="w-4 h-4" />
+                </span>
+                <span className="text-[10.5px] font-medium">
+                  {canAddSpouse ? 'Add spouse' : 'Add sibling'}
+                </span>
+              </button>
+            </>
           )}
         </>
       )}

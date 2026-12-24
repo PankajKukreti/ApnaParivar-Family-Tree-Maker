@@ -3,9 +3,9 @@
 > ## **LIVE WORKING LINK (Only Official URL)**
 > # **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**
 >
-> **Current Version:** `v10.1 · 22 Dec 2026`  
+> **Current Version:** `v11.0 · 24 Dec 2026`  
 > **GitHub Repo:** `https://github.com/PankajKukreti/ApnaParivar-Family-Tree-Maker`  
-> **GitHub Description:** *Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, and download watermarked A4 PDFs.*
+> **GitHub Description:** *Free interactive family tree maker for phone and laptop. Build big families easily, search with s/o or h/o hints, back up privately in Google Sheets, share password-locked view-only links, import from Excel, play a family relationship quiz, and download watermarked A4 PDFs.*
 
 ### Read First — 5 Simple Rules (For Humans & AI)
 1. **Use only the one live link above.** Never write old `/apnaparivar/` URLs anywhere.
@@ -216,8 +216,8 @@
 - **Mobile keyboard ergonomics:** `enterKeyHint="done"` on search/text inputs; hide floating bottom dock while typing in Search; `Swipe left/right/down` inside Photo Lightbox.
 - **PWA / Auth / Sign-Out Safety:**
   - Always show `window.location.hostname` in inline sign-in errors, plus manual **`Try full-page sign-in`** and **`Copy link for browser`** fallback buttons.
-  - Service worker (`apnaparivar-cache-v11` in `public/sw.js`) excludes `/__/auth/`; safe **`Check for update`** button next to version stamp (`v10.1 · 22 Dec 2026`) refreshes only code cache, never user data.
-  - **Sign out** lives quietly at the bottom of the Menu, warns if `hasUnsavedSheetChanges`, clears ALL private `localStorage` keys (`clearPrivateStorageKeys()`), skips auto-save overwrite, and resets cleanly to the Example family.
+  - Service worker (`apnaparivar-cache-v14` in `public/sw.js`) excludes `/__/auth/`; safe **`↻ Update`** button lives on the top row of the `☰` Menu beside **`English | हिन्दी`** (no redundant `"Language"` label), and refreshes only code cache, never user data.
+  - **Sign out** sits clearly in the Menu footer as a visible soft-red danger button, warns if `hasUnsavedSheetChanges`, clears ALL private `localStorage` keys (`clearPrivateStorageKeys()`), skips auto-save overwrite, and resets cleanly centered on the Example family.
   - `beforeunload` warning triggers **only** when `hasUnsavedSheetChanges` is true.
 
 ---
@@ -232,4 +232,55 @@
 - **No cut-off `Great-Great-Great...` badges:** On desktop cards, repeated `Great-` labels shorten cleanly (e.g., **`3× Gt. G-Father`**, **`3× Gt. G-Mother`**) so you always see both count and relationship; hovering shows the full wording (`Great-Great-Great-Grandfather`).
 - **Short horizontal photo cards on big trees:** For large families (`60+` people / `5+` generations) in **With photos** mode, cards switch to a compact `152 × 64px` horizontal layout (small photo circle on the left **only** when the person has a photo — skipping empty grey circles!), cutting vertical tree height nearly in half. Small families keep classic `148 × 152px` portrait cards.
 - **Continuous marriage-to-children line:** Every couple with children drawn below now has a clean vertical stem connecting the **`+`** marriage circle down to their children's branch line (highlighting in Forest Green together when selected).
+
+---
+
+## Decisions added 22 Dec 2026 — v10.2 (Centering, Drive Auto-Check & Polish)
+
+- **Always-centered tree rule (zero blank/off-screen views):** `TreeCanvas` clamps panning strictly against actual visible card bounds (never empty padding) and automatically re-centers via `treeResetKey` on every login load, sign-out/reset, JSON/CSV import, blank tree, starter tree, large tree-size jump (`249 → 24`, 2-gen vs 8-gen), card style change, or **Recenter** click. Drag state also clears safely on `pointercancel` and window `blur`.
+- **Auto-check Google Drive on Sign-In:** Immediately after Google Sign-In, show a calm *"Checking your Google Drive…"* overlay and search for an existing `ApnaParivar Family Trees` spreadsheet. If saved tree tab(s) exist, ask in plain English to **Load “{tabName}”** or **Keep example family for now**.
+- **Clear red Sign out danger button:** Inside the `☰` Menu footer, **Sign out** sits directly beneath the primary green **Share ApnaParivar** button as a clearly visible soft-red danger button (`#FEF2F2`, `#FECACA` border, `#991B1B` bold text). The **Sign out & reset** confirmation button uses the same consistent red danger styling. On shared viewer gates, **Switch** also uses a soft-red bordered pill.
+- **Unclamped Menu footer & honest update check:** Stack `By Pankaj Kukreti · v10.2 · 22 Dec 2026` cleanly above the **Check for update** pill so nothing ever truncates (`22 Dec 2...`). `checkForAppUpdate()` checks `navigator.onLine` first and returns **`Up to date`** when online and `version.json` is absent or unreadable — it shows **`Offline`** **only** when the device is truly offline.
+- **Gap-free `Add spouse` hover menu:** Side quick-add ghost buttons (**Add spouse** / **Add sibling**) include an invisible pointer bridge across the card-to-button gap plus a `420ms` hide grace delay (and `0ms` show delay) so moving the mouse toward the button never causes it to vanish.
+- **Simple `♂` / `♀` symbols (no cartoon emojis):** Show clean, muted line symbols (`♂` `#4A6B8A`, `♀` `#9A5D72`) beside known names on both desktop (`MemberCard`) and mobile (`MobileTreeView`), skipped on `"Not Known"` placeholders. `README.md` plainly states that ApnaParivar currently supports standard **Male** and **Female** options by default (anyone wanting more categories can copy and customize it).
+- **Hardened autofill & all-version parity:** Every search box (desktop, mobile, and shared viewer) uses `type="text"`, `role="searchbox"`, `autoComplete="off"`, `data-1p-ignore`, `data-bwignore`, `data-lpignore`, `data-form-type="other"`, and non-`"name"` `aria-label="Filter family members"`. Every bug fix and UX rule applies consistently across desktop, mobile, shared viewer, and installed PWA.
+
+---
+
+## Decisions added 23 Dec 2026 — v10.3 (Clarity, Feedback, Safety & Mobile Polish)
+
+- **No half-faded green disabled buttons:** Inactive primary buttons use the clean neutral style (`.btn-disabled-clean`: `#E7E5E0` background, `#DCD9D2` border, `#8C8880` text, `opacity: 1`) paired with a short helper note explaining what unlocks it — never translucent green that looks clickable.
+- **No dead empty states:** Empty screens always offer a real next action. **Family Notes & Suggestions** shows a calm icon with **`+ Add a note`** (inline form) and **`Share link for feedback`**.
+- **Honest Feedback flow & standalone card:** Feedback sits in its own roomy white card beneath the FAQ card (never nested inside FAQ). Submitting **`Send feedback`** opens a pre-filled email draft to Pankaj (click-only) and shows a warm **Thank you!** confirmation card with **`Copy message`** and **`Write another`** — never a dead `"1 saved"` count.
+- **Update/crash-loop safety message:** `PWAUpdateBanner` tracks reload attempts (max 2 in 60 seconds). If stuck in a reload loop or error retries are exhausted (`ErrorBoundary`), reloading stops and shows a calm message: ***"We're having a problem updating right now. Please hold on until the next update — your family tree is safe."***
+- **Mandatory PDF password:** Inside `PrintPreviewModal`, downloading requires at least a 4-character password (or **Generate**). **Download PDF** stays cleanly neutral until set.
+- **Gen 1 2+ word family naming:** `deriveFamilyTitleFromSheet` picks a surname **only** from a **Generation 1** ancestor whose name has **2 or more words** (never single-word names like `"Aadi"`), falling back to `"Family Tree"`.
+- **Clear `Edit` vs `● Editing` + `Done editing`:** View mode shows a green **`Edit`** button; edit mode shows a calm non-clickable **`● Editing`** indicator next to a plain **`Done editing`** button (no duplicate `"You are editing"` popup toast).
+- **Drive auto-check on every sign-in:** Popup, redirect, and Google Sheets sign-in all check Google Drive automatically. If nothing is found yet, show a calm notice: ***"No saved family tree found on your Google Drive yet — syncing hasn't started."*** with **`Open Google Sheets`**.
+- **Clean Share & Import modals:** `ShareLinkModal` removes the redundant `Done` button and simplifies each saved link card to 2 tidy rows (`Copy link` + `Share`, `Update` + `Messages`) plus a clear **`Delete link`** danger button explaining what it does. `SpreadsheetImportModal` trims repetitive instructions to 2 crisp steps.
+- **Centered confirmations & clean Menu footer:** **Start Blank Tree** and **Start Over with Example** open centered confirmation popups matching **Sign out?**. Inside the `☰` Menu footer, the red **`Sign out`** button matches the `44px` height of **`Share ApnaParivar`**, and **`Check for update`** is slightly taller for easy phone taps.
+- **Quick Start single finish button:** Step 3 ends with one bold green **`Get started`** button (`← Back` left, quiet `Skip ×` top right).
+- **Smooth mobile & profile polish:** Searching on mobile blurs the keyboard first and scrolls smoothly to the person with retry settle; switching tabs glides smoothly (`.tab-glide-in`); `MemberDrawer` slides up smoothly (`.sheet-slide-up`), supports swipe-down to close, keeps real-family cover banners clean (scenery only for the example family), never clips the name behind the cover, and hides the `Children` heading when a person has `0` children. Inactive mobile branch rails and dots dim uniformly to flat `#DCDCD6`.
+
+---
+
+## Decisions added 24 Dec 2026 — v11.0 (Memorable Codes, Clean Hierarchy, Swipes & Festivals)
+
+### Simple 1-Page Style Guide (Follow on Every Future Screen)
+1. **Primary action first:** Put the main action the user tapped at the top/right; secondary helpers sit below (e.g. **Upload spreadsheet** above **Download template**).
+2. **One primary green button per screen:** Keep all secondary actions neutral/outlined, and never use half-faded green for disabled buttons (`.btn-disabled-clean`).
+3. **50/50 bottom action pairs on mobile:** Footer buttons like **Cancel / Import** fill equal half-widths (`grid-cols-2`), full `44px` height.
+4. **Zero duplicate text:** Don't repeat labels everyone already recognizes (no `"Language"` word beside `English | हिन्दी`, no duplicate rules below inputs and disabled buttons).
+5. **Real swipe-to-dismiss on every sheet:** `ModalFrame` wires real touch swipe-down handlers on every mobile bottom sheet, matching `MemberDrawer` and `MobileMenuDrawer`.
+6. **Clean keyboard handling:** One-time lock code inputs suppress browser autofill hints where supported (`name`, `autoComplete="off"`, `data-1p-ignore`, `data-bwignore`, `data-lpignore`, `data-form-type="other"`) and blur immediately on **`Enter`** / **`✓ Done`**.
+
+### New Features & Fixes in `v11.0`
+- **Dynamic PDF preview title & compact header:** `PrintPreviewModal` and `buildEditorialRows` match the selected scope (**Full Tree** → base tree title; **Only This Line** → person's line), with an inline **Generate** button beside the password field and trimmed helper text so page 1 shows higher on mobile.
+- **Memorable 5–6 character PDF passwords:** `generatePdfPassword(hintName, birthDate, variant)` produces short easy codes (e.g. `PAN92` from name + birth year, or `PAN26` with the current year) and remembers the last-used code locally on the device (`family_tree_v1_last_pdf_pw`, cleared on Sign out). The internal PDF editing/copying lock (`ownerPassword`) stays strong & random via `generateStrongOwnerPassword()`.
+- **Top-row `↻ Update` check in `☰` Menu:** Moved compact **↻ Update** beside **`English | हिन्दी`** at the top of the menu; footer stays clean with just **By Pankaj Kukreti · v11.0 · 24 Dec 2026**.
+- **Automatic 3-day Festival Overlay (`FestivalOverlay.tsx`):** Gentle, `pointer-events-none`, reduced-motion-safe seasonal particles and a tiny dismissible greeting chip activate strictly for 3 days around major festivals (day before, festival day, day after: Christmas Dec 24–26, New Year Dec 31–Jan 2, Independence Day Aug 14–16, Diwali, Holi, Eid).
+- **1-tap Relationship Mini-Quiz:** Added a **`Quiz`** tab inside `FamilyToolsModal` (*"Who is X to Y?"*) reusing real `describeRelationship` logic with score tracking so first-time visitors can explore interactively.
+- **Mobile copy & PWA search:** `QuickStartModal` uses `"Tap"` instead of `"Click"`. `manifest.webmanifest` keeps `"name": "ApnaParivar: Family Tree Maker"` (searchable for *family*, *tree*, *maker*) and `"short_name": "ApnaParivar"` under the icon.
+- **Cache & version stamp:** `APP_VERSION = 'v11.0 · 24 Dec 2026'`, `vite.config.ts` emits `v11.0 · 24 Dec 2026` in `version.json`, and `public/sw.js` bumps to `apnaparivar-cache-v14`.
+
 

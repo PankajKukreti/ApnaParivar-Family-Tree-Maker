@@ -1,49 +1,46 @@
-# DESIGN.md — Visual & Interaction System (`ApnaParivar`)
+# DESIGN.md — Visual & Layout System (`ApnaParivar`)
+
+> **Live App:** **[https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/](https://pankajkukreti.github.io/ApnaParivar-Family-Tree-Maker/)**  
+> **Current Version:** `v10.1 · 22 Dec 2026`
 
 ## Aesthetic Direction
-**Airy Heritage Canvas** — calm, warm, zero-learning-curve design readable in under 10 seconds across desktop boards and mobile phones.
+**Airy Heritage Canvas** — calm, warm, easy to read in 10 seconds on both laptop and phone. Plain everyday English everywhere.
 
 ## Color Tokens
-- **Desktop Canvas Surfaces:**
-  - View mode dot-grid: `#F7F7F5` with `#D4D4CE` dots (`24px` spacing)
-  - Edit mode warmer darker-ivory dot-grid: `.dot-canvas-edit` tint so users instantly feel when editing is active
-  - Floating pills, drawers, and modals: frosted `#FFFFFF` with `#E5E5E0` hairline borders
-- **Ink & Accents:**
-  - Primary ink: `#1C1917`
-  - Secondary muted text: `#66635E`
-  - Primary forest green accent: `#14532D` (active path, primary actions, Edit Mode toggle, `SELF` print highlight)
-  - Soft forest highlight: `#EAF3EE` / `#ECFDF5`
-- **Pastel Branch Themes:**
-  - Root founders: **Gold** (`#FBE082` / `#E5BE42`)
-  - Married-in spouses: **Warm Sand** (`#EDEAE2` / `#D8D3C7`)
-  - Descendant branches: **Blue**, **Green**, **Peach**, **Lavender**, **Sky**
+- **Canvas background:** `#F7F7F5` (View mode), `#EFECE5` (Edit Mode warm tint) with subtle dot grid (`24px` spacing).
+- **Cards & floating pills:** `#FFFFFF` with `#E5E5E0` hairline border.
+- **Ink:** Primary `#1C1917`, muted `#57544F` / `#66635E`.
+- **Primary accent (Forest Green):** `#14532D` (hover `#166534`, active path lines with `#F7F7F5` halo, primary buttons).
+- **Soft highlight:** `#FFFDF5` with `#E5C97B` border (optional PDF password box).
+- **Danger:** `#991B1B` on `#FEF2F2` with `#FECACA` border.
+- **Branch themes:** Root = Gold, Married-in = Warm Sand, Branches = soft Blue, Green, Peach, Lavender, Sky.
 
 ## Typography
-- **Display & Wordmark:** `Fraunces` (`ApnaParivar` clean wordmark with zero extra icon, headings, editable family title ribbon).
-- **UI, Cards & Controls:** `Plus Jakarta Sans` (`tabular-nums` on counts, zoom %, and years).
+- **Wordmark & Titles:** `Fraunces` (`font-display`) — clean wordmark only (no extra icon).
+- **UI, Cards & Details:** `Plus Jakarta Sans` (`font-sans`), with `tabular-nums` for counts, zoom %, and dates.
+
+## Sizing, Grids & Motion
+- **Tap targets:** Primary buttons `44–46px`, compact toolbar pills `44px` outer height (`36px` inner buttons).
+- **Radii:** Modals `rounded-3xl`, drawers/cards `rounded-2xl`, buttons/inputs `rounded-xl` (floating pills `rounded-full`).
+- **Action grids:** Always symmetric **2-column (`grid-cols-2`)** on both desktop and mobile.
+- **Motion:** Smooth `ease-in-out` (`260ms–500ms`), instant follow-finger/cursor while dragging or zooming, respects `prefers-reduced-motion`.
 
 ## Desktop Layout (`>= 768px`)
-- **Top-Left Pill (`44px`):** Clean `ApnaParivar` wordmark + quiet `N people` count (or selected person title with clear `×`).
-- **Top-Center Search Pill (`44px`):** Always visible with portrait results and `Enter` jump / **Search-to-Add**.
-- **Top-Right Pill (`44px`):** Single **`Edit Mode` (Pencil)** ↔ **`Done Editing` (Check)** toggle, **Download** trigger, and **Settings** gear menu (with `.settings-landing-pulse` highlight after Quick Start glides into it).
-- **Bottom-Center Floating Dock:** `Select`, `Recenter`, `Hand`, contextual `Only This Line`, and `Undo`/`Redo` (in Edit Mode).
-- **Bottom-Left Credit Pill:** `Love this? Made by Pankaj Kukreti` + one-tap **Share** pill.
-- **Right-Side Profile Drawer (`MemberDrawer`):** Full story, photos, relation tags, and Edit Mode quick-add actions.
+- **Top-Left Pill:** `☰` Menu (opens floating rounded card below pill) + `ApnaParivar` + single `N people` count.
+- **Top-Center Pill:** Search with live dropdown showing **`s/o` / `d/o` / `h/o` / `w/o`** hints. Search highlights only (no surprise drawer).
+- **Top-Right Pill:** `Install app` (when available), `Download / Print`, and single **`Edit Mode` ↔ `Done Editing`** toggle.
+- **Bottom-Left:** Share with friends pill.
+- **Bottom-Center:** Contextual notices (above dock) + `Recenter` + `Only This Line` (when selected) + `Undo` / `Redo` (in Edit Mode).
+- **Bottom-Right:** `With photos | Names only` quick switch + zoom bar (`–` **`100%`** `+`, where `100%` is always comfortable readable text size). Edit-Mode-only `Chart prepared for` box sits cleanly above.
+- **Right Drawer (`MemberDrawer`):** Opens only when a card is clicked. Shows Family Line (with Grandparents above Parents), photos (swipe lightbox), and symmetric 2-column actions.
 
 ## Mobile Layout (`< 768px`)
-- Dedicated **`MobileTreeView`** vertical Family Thread feed:
-  - Horizontal scrollable Instagram-style generation chips (`.no-scrollbar`)
-  - Indented thread connector lines between parents and children
-  - Quote-card style spouse grouping
-  - Bottom-sheet `MemberDrawer` for comfortable thumb reading
-  - Compact Edit Mode pills (`+ Parents`, `+ Spouse`, `+ Add Child`) and Share action
+- **Dedicated `MobileTreeView`** vertical Family Thread feed with edge-swipe right to open `☰` Menu.
+- Horizontal generation chips (sticky while scrolling), `My line / Everyone` switch when **This is me** is pinned.
+- **Unified flush bottom sheet (`MemberDrawer`)** with `peek` and `full` swipe heights.
+- Floating bottom bar auto-hides while scrolling down or typing in Search.
 
-## Onboarding & Guided Modals
-- **`QuickStartModal`:** 3 separate photo-illustrated story screens (1 concise sentence each, progress dots, animated SVG family roots on Step 1). **Skip / Explore** smoothly glides into the top-right **Settings** button; **Add Family** fades straight into the desktop Starter Wizard.
-- **`StarterTreeWizardModal` (Desktop-focused):** Calm 3-step setup (`Top elders` → `1–4 children` → `Optional spouse & first grandchild`) creating 2–3 starter generations ready for unlimited expansion.
-- **`GoogleSheetsModal`:** Official-style Sign in with Google, animated roots graphic, tab switcher, `+ New Tab`, and explicit confirmation prompts before saving or overwriting.
-- **`DownloadConfirmModal`:** Asks before downloading (**Download PDF** primary + **Save as Image (PNG)**).
-
-## Print / PDF & PNG Export
-- **PDF (`pdfExport.ts` + `PrintView.tsx`):** Toner-friendly A4 landscape multi-page layout with circular portraits (vector silhouette fallback) and tiny scannable **QR code** in footer credited to **Pankaj Kukreti**.
-- **PNG (`pngExport.ts`):** Crisp shareable image sized nicely for WhatsApp and family group chats.
+## PDF Preview & Export
+- Single **A4 landscape PDF** flow (`PrintPreviewModal`) with optional password lock box highlighted **above** **Download PDF**.
+- On-screen preview uses **low-resolution protected `<canvas>` pages** (no right-click, open-in-new-tab, or Pinterest `Save` overlays). Sharp high-resolution PDF is served only when clicking **Download PDF**.
+- Every PDF page footer carries a small QR code + live app link; final promo page carries a large QR code.

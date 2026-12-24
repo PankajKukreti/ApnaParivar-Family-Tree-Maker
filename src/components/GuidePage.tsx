@@ -173,9 +173,11 @@ export function GuidePage({ onBack }: GuidePageProps) {
           </div>
         </div>
 
-        <div className="bg-white border border-[#E5E5E0] rounded-3xl p-6 sm:p-8 shadow-sm space-y-8">
+        <div className="bg-white border border-[#E5E5E0] rounded-3xl p-6 sm:p-8 shadow-sm">
           <FaqSection embedded />
-          <hr className="border-[#E5E5E0]" />
+        </div>
+
+        <div className="bg-white border border-[#E5E5E0] rounded-3xl p-6 sm:p-8 shadow-sm">
           <FeedbackSection embedded />
         </div>
       </div>

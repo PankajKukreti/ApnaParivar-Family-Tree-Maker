@@ -108,10 +108,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             </p>
             <div className="space-y-1.5">
               <h1 className="font-display text-xl font-semibold text-[#1C1917]">
-                Something is a little off
+                We&rsquo;re having a problem updating
               </h1>
               <p className="text-sm text-[#57544F] leading-relaxed">
-                Don&rsquo;t worry — we&rsquo;re working on it. Your family tree is still safely saved on this device.
+                Please hold on until the next update — your family tree is safe on this device.
               </p>
             </div>
             <div className="flex flex-col gap-2 pt-1">

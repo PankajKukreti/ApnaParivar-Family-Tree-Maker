@@ -38,8 +38,8 @@ import {
   getUnionsForPerson,
   guessLastName,
 } from '../utils/lineage';
-import { compressImageFile, sanitizeText } from '../utils/storage';
-import { buildFamilyTreePdf, generatePdfPassword, getPdfTitle } from '../utils/pdfExport';
+import { compressImageFile, loadLastPdfPassword, sanitizeText, saveLastPdfPassword } from '../utils/storage';
+import { buildFamilyTreePdf, generatePdfPassword } from '../utils/pdfExport';
 import { AvatarCircle } from './AvatarCircle';
 import { FeedbackSection } from './FeedbackSection';
 
@@ -61,6 +61,8 @@ export function ModalFrame({
   onDiscardDraft,
 }: ModalFrameProps) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const touchStartYRef = useRef<number | null>(null);
 
   const attemptClose = () => {
     if (dirty) {
@@ -69,6 +71,24 @@ export function ModalFrame({
       onDiscardDraft?.();
       onClose();
     }
+  };
+
+  const handleSheetTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleSheetTouchMove = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - touchStartYRef.current;
+    if (dy > 0) setDragY(dy);
+  };
+
+  const handleSheetTouchEnd = () => {
+    const pulled = dragY;
+    touchStartYRef.current = null;
+    setDragY(0);
+    if (pulled > 80) attemptClose();
   };
 
   useEffect(() => {
@@ -91,20 +111,32 @@ export function ModalFrame({
       onClick={attemptClose}
     >
       <div
-        className={`w-full ${maxWidthClass} bg-white border border-[#E5E5E0] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden md:my-auto max-h-[92vh] md:max-h-none flex flex-col`}
+        className={`w-full ${maxWidthClass} bg-white border border-[#E5E5E0] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden md:my-auto max-h-[92vh] md:max-h-none flex flex-col sheet-slide-up`}
+        style={
+          dragY > 0
+            ? { transform: `translateY(${dragY}px)`, transition: 'none' }
+            : { transition: 'transform 220ms ease-out' }
+        }
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2.5 shrink-0" aria-hidden="true" />
-        <div className="flex items-center justify-between px-5 py-3.5 md:py-4 border-b border-[#E5E5E0] shrink-0">
-          <h2 className="font-display text-lg font-semibold text-[#1C1917]">{title}</h2>
-          <button
-            type="button"
-            onClick={attemptClose}
-            aria-label="Close"
-            className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#66635E] hover:bg-[#F7F7F5] cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div
+          className="shrink-0 cursor-grab md:cursor-default touch-pan-y"
+          onTouchStart={handleSheetTouchStart}
+          onTouchMove={handleSheetTouchMove}
+          onTouchEnd={handleSheetTouchEnd}
+        >
+          <div className="md:hidden w-10 h-1 rounded-full bg-[#D4D4CE] mx-auto mt-2.5" aria-hidden="true" />
+          <div className="flex items-center justify-between px-5 py-3.5 md:py-4 border-b border-[#E5E5E0]">
+            <h2 className="font-display text-lg font-semibold text-[#1C1917]">{title}</h2>
+            <button
+              type="button"
+              onClick={attemptClose}
+              aria-label="Close"
+              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#66635E] hover:bg-[#F7F7F5] cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {confirmDiscard && (
@@ -1338,7 +1370,10 @@ export function PrintPreviewModal({
   const [scope, setScope] = useState<'full' | 'direct'>(
     initialScope === 'direct' && selection.selectedId ? 'direct' : 'full'
   );
-  const [pdfPassword, setPdfPassword] = useState('');
+  const [pdfPassword, setPdfPassword] = useState(() =>
+    fixedPdfPassword === null ? loadLastPdfPassword() : ''
+  );
+  const [pwVariant, setPwVariant] = useState(0);
   const [copiedPw, setCopiedPw] = useState(false);
   const [previewPages, setPreviewPages] = useState<Array<{ dataUrl: string; width: number; height: number }>>([]);
   const [busy, setBusy] = useState(true);
@@ -1349,7 +1384,6 @@ export function PrintPreviewModal({
   const activePassword = fixedPdfPassword !== null ? fixedPdfPassword : pdfPassword.trim();
   const lineName =
     scope === 'direct' && selection.selectedId ? data.people[selection.selectedId]?.name || null : null;
-  const title = getPdfTitle(data, lineName);
 
   useEffect(() => {
     let cancelled = false;
@@ -1397,8 +1431,14 @@ export function PrintPreviewModal({
     };
   }, [data, generations, selection, scope, preparedFor]);
 
+  const passwordReady = fixedPdfPassword !== null ? true : pdfPassword.trim().length >= 4;
+
   const handleDownload = async () => {
     if (!built && busy) return;
+    if (!passwordReady) {
+      setMessage('Set a password (at least 4 characters) or tap Generate before downloading.');
+      return;
+    }
     setSavingPdf(true);
     try {
       const target = activePassword || !built
@@ -1422,9 +1462,12 @@ export function PrintPreviewModal({
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      if (fixedPdfPassword === null && activePassword) {
+        saveLastPdfPassword(activePassword);
+      }
       setMessage(
         activePassword
-          ? `Saved password-protected ${target.filename} (${target.pageCount} ${target.pageCount === 1 ? 'page' : 'pages'}). Printing allowed with watermark.`
+          ? `Saved ${target.filename} (${target.pageCount} ${target.pageCount === 1 ? 'page' : 'pages'}). Password remembered on this device: ${activePassword}`
           : `Saved ${target.filename} (${target.pageCount} ${target.pageCount === 1 ? 'page' : 'pages'}).`
       );
     } catch {
@@ -1435,7 +1478,15 @@ export function PrintPreviewModal({
   };
 
   const handleGeneratePw = () => {
-    setPdfPassword(generatePdfPassword());
+    const hintPerson =
+      (selection.selectedId && data.people[selection.selectedId]) ||
+      Object.values(data.people)[0] ||
+      null;
+    const hintName = hintPerson?.name || data.treeTitle || 'Family';
+    const nextCode = generatePdfPassword(hintName, hintPerson?.birthDate, pwVariant);
+    setPdfPassword(nextCode);
+    saveLastPdfPassword(nextCode);
+    setPwVariant((v) => v + 1);
     setCopiedPw(false);
   };
 
@@ -1450,14 +1501,17 @@ export function PrintPreviewModal({
     }
   };
 
+  const modalTitle =
+    scope === 'direct' && lineName ? `${lineName}'s line` : data.treeTitle || 'Family Tree';
+
   const chip = (active: boolean) =>
     `min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
       active ? 'bg-[#1C1917] text-white border-[#1C1917]' : 'bg-[#F7F7F5] text-[#1C1917] border-[#E5E5E0]'
     }`;
 
   return (
-    <ModalFrame title={`${title} — A4 PDF`} maxWidthClass="max-w-4xl" onClose={onClose}>
-      <div className="space-y-3.5">
+    <ModalFrame title={modalTitle} maxWidthClass="max-w-4xl" onClose={onClose}>
+      <div className="space-y-3">
         {/* Step 1: Scope selector */}
         <div className="grid grid-cols-2 md:flex md:items-center gap-2 pb-2.5 border-b border-[#EFECE6]">
           <button type="button" onClick={() => setScope('full')} className={chip(scope === 'full')}>
@@ -1470,86 +1524,100 @@ export function PrintPreviewModal({
           )}
         </div>
 
-        {/* Step 2: Optional PDF password ABOVE Download PDF — gently highlighted so users spot it before downloading! */}
+        {/* Step 2: Compact required PDF password bar */}
         {fixedPdfPassword === null ? (
-          <div className="rounded-2xl bg-[#FFFDF5] border border-[#E5C97B] p-3.5 space-y-2.5 shadow-2xs">
-            <label className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1C1917]">
+          <div className="rounded-2xl bg-[#FFFDF5] border border-[#E5C97B] p-3 space-y-2 shadow-2xs">
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1C1917]">
               <span className="inline-flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-[#92400E]" />
-                Lock PDF with a password (optional)
+                PDF password <span className="text-[#991B1B]">*</span>
               </span>
-              <span className="text-[10.5px] font-medium text-[#92400E]">Watermarked A4</span>
-            </label>
-            <div className="flex flex-col md:flex-row gap-2">
+              <span className="text-[10.5px] font-medium text-[#92400E]">Watermarked</span>
+            </div>
+            <div className="flex items-center gap-2">
               <input
                 type="text"
+                name="ap-doc-code"
                 enterKeyHint="done"
                 value={pdfPassword}
                 onChange={(e) => {
                   setPdfPassword(e.target.value);
                   setCopiedPw(false);
                 }}
-                placeholder="Optional — leave blank to download without a lock"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="4+ characters"
                 autoComplete="off"
-                className="w-full md:flex-1 min-h-[42px] px-3 rounded-xl border border-[#D4C79D] bg-white text-sm text-[#1C1917] focus:outline-none focus:border-[#14532D]"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+                aria-label="Document lock code (at least 4 characters)"
+                className="flex-1 min-w-0 min-h-[42px] px-3 rounded-xl border border-[#D4C79D] bg-white text-sm text-[#1C1917] focus:outline-none focus:border-[#14532D]"
               />
-              <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleGeneratePw}
+                className="shrink-0 min-h-[42px] px-3.5 rounded-xl border border-[#D4C79D] bg-white hover:bg-[#FAF5E6] text-xs font-semibold text-[#1C1917] cursor-pointer"
+              >
+                Generate
+              </button>
+              {pdfPassword.trim() && (
                 <button
                   type="button"
-                  onClick={handleGeneratePw}
-                  className="flex-1 md:flex-none min-h-[42px] px-4 rounded-xl border border-[#D4C79D] bg-white hover:bg-[#FAF5E6] text-xs font-semibold text-[#1C1917] cursor-pointer"
+                  onClick={() => void handleCopyPw()}
+                  aria-label={copiedPw ? 'Copied password' : 'Copy password'}
+                  title={copiedPw ? 'Copied' : 'Copy password'}
+                  className="shrink-0 min-w-[42px] min-h-[42px] px-2.5 md:px-3.5 rounded-xl border border-[#CBE0D1] bg-[#F2F8F4] text-xs font-semibold text-[#14532D] inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
-                  Generate
+                  {copiedPw ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span className="hidden md:inline">{copiedPw ? 'Copied' : 'Copy'}</span>
                 </button>
-                {pdfPassword.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPw()}
-                    className="flex-1 md:flex-none min-h-[42px] px-4 rounded-xl border border-[#CBE0D1] bg-[#F2F8F4] text-xs font-semibold text-[#14532D] inline-flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    {copiedPw ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedPw ? 'Copied' : 'Copy'}
-                  </button>
-                )}
-              </div>
+              )}
             </div>
-            <p className="text-[11px] text-[#786B49]">
-              Everyone can download with watermark. Leave blank or set a password to lock opening.
-            </p>
           </div>
         ) : (
-          <p className="text-[11.5px] text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2.5">
-            This A4 PDF will be locked with your download password. Printing is allowed with the ApnaParivar watermark.
+          <p className="text-[11.5px] text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">
+            Password-locked &amp; watermarked A4 PDF.
           </p>
         )}
 
-        {/* Step 3: Download PDF (full high-resolution file served only on download!) */}
+        {/* Step 3: Download PDF */}
         <button
           type="button"
           onClick={() => void handleDownload()}
-          disabled={!built || savingPdf}
-          className="w-full min-h-[46px] px-6 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] disabled:opacity-60 text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+          disabled={!built || savingPdf || !passwordReady}
+          className="btn-disabled-clean w-full min-h-[46px] px-6 rounded-xl bg-[#14532D] text-white hover:bg-[#166534] text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm cursor-pointer"
         >
           <Download className="w-4 h-4" />
           {savingPdf ? 'Preparing PDF…' : 'Download PDF'}
         </button>
 
-        <p className="text-[11px] text-[#66635E]">
-          {built
-            ? `${built.filename} · ${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'} · A4 · Download for sharp full-resolution PDF`
-            : 'Preparing A4 preview…'}
-        </p>
-
         {message && (
           <p className="text-xs text-[#14532D] bg-[#F2F8F4] border border-[#CBE0D1] rounded-xl px-3.5 py-2">{message}</p>
         )}
 
+        <div className="flex items-center justify-between text-[11px] text-[#66635E] px-0.5">
+          <span>
+            {built
+              ? `${built.pageCount} ${built.pageCount === 1 ? 'page' : 'pages'} · A4 PDF`
+              : 'Preparing preview…'}
+          </span>
+          {built && <span className="truncate max-w-[55%] text-[#8A867F]">{built.filename}</span>}
+        </div>
+
         <div
-          className="max-h-[68vh] overflow-y-auto rounded-xl bg-[#F4F3EF] p-3 space-y-3 select-none"
+          className="max-h-[60vh] overflow-y-auto rounded-xl bg-[#F4F3EF] p-3 space-y-3 select-none"
           onContextMenu={(e) => e.preventDefault()}
         >
           {busy && previewPages.length === 0 && (
-            <p className="py-16 text-center text-xs text-[#66635E]">Preparing preview…</p>
+            <p className="py-12 text-center text-xs text-[#66635E]">Preparing preview…</p>
           )}
           {previewPages.map((pg, i) => (
             <ProtectedPdfPageCanvas
@@ -1569,6 +1637,9 @@ export function PrintPreviewModal({
 
 interface SuggestionsModalProps {
   suggestions: Suggestion[];
+  peopleOptions?: Array<{ id: string; name: string }>;
+  onAddNote?: (personId: string, personName: string, message: string) => void;
+  onShareLink?: () => void;
   onApprove: (id: string) => void;
   onDismiss: (id: string) => void;
   onClose: () => void;
@@ -1576,47 +1647,162 @@ interface SuggestionsModalProps {
 
 export function SuggestionsModal({
   suggestions,
+  peopleOptions = [],
+  onAddNote,
+  onShareLink,
   onApprove,
   onDismiss,
   onClose,
 }: SuggestionsModalProps) {
   const openItems = suggestions.filter((s) => s.status === 'open');
+  const [showAdd, setShowAdd] = useState(false);
+  const [personId, setPersonId] = useState(peopleOptions[0]?.id || '');
+  const [noteText, setNoteText] = useState('');
+
+  const handleAddSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = sanitizeText(noteText, 300);
+    if (!clean || !onAddNote) return;
+    const chosen = peopleOptions.find((p) => p.id === personId) || peopleOptions[0];
+    if (!chosen) return;
+    onAddNote(chosen.id, chosen.name, clean);
+    setNoteText('');
+    setShowAdd(false);
+  };
+
   return (
     <ModalFrame title="Family Notes & Suggestions" onClose={onClose}>
-      {openItems.length === 0 ? (
-        <p className="text-sm text-[#66635E] py-6 text-center">
-          No new notes right now. Family members can send corrections from any person card.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {openItems.map((s) => (
-            <div key={s.id} className="p-3.5 rounded-xl border border-[#E5E5E0] bg-[#F7F7F5] space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#1C1917]">{s.personName}</span>
-                <span className="text-[#66635E]">by {s.author}</span>
-              </div>
-              <p className="text-sm text-[#1C1917] leading-relaxed">{s.message}</p>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onApprove(s.id)}
-                  className="min-h-[38px] px-3 py-1 rounded-xl bg-[#14532D] text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  Add to Note
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDismiss(s.id)}
-                  className="min-h-[38px] px-3 py-1 rounded-xl border border-[#E5E5E0] bg-white text-xs text-[#66635E] cursor-pointer"
-                >
-                  Skip
-                </button>
-              </div>
+      <div className="space-y-4">
+        {openItems.length === 0 && !showAdd && (
+          <div className="py-5 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#EEF5F0] text-[#14532D] flex items-center justify-center mx-auto">
+              <Plus className="w-6 h-6" />
             </div>
-          ))}
-        </div>
-      )}
+            <div className="space-y-1">
+              <p className="font-semibold text-[#1C1917] text-sm">No family notes yet</p>
+              <p className="text-xs text-[#66635E] max-w-xs mx-auto leading-relaxed">
+                Add a memory or reminder for someone, or share a link so relatives can send corrections.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 pt-1">
+              {onAddNote && peopleOptions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(true)}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add a note
+                </button>
+              )}
+              {onShareLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onShareLink();
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl border border-[#E5E5E0] bg-white hover:bg-[#F7F7F5] text-xs font-semibold text-[#1C1917] cursor-pointer"
+                >
+                  Share link for feedback
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {openItems.length > 0 && !showAdd && onAddNote && peopleOptions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="w-full min-h-[40px] px-4 rounded-xl border border-dashed border-[#CBE0D1] bg-[#F4F8F5] hover:bg-[#EAF3EE] text-xs font-semibold text-[#14532D] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add a note
+          </button>
+        )}
+
+        {showAdd && onAddNote && peopleOptions.length > 0 && (
+          <form onSubmit={handleAddSubmit} className="rounded-2xl bg-[#F7F7F5] border border-[#E5E5E0] p-4 space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#44403C] mb-1">About who?</label>
+              <select
+                value={personId}
+                onChange={(e) => setPersonId(e.target.value)}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-[#E5E5E0] bg-white text-sm"
+              >
+                {peopleOptions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#44403C] mb-1">Note or reminder</label>
+              <textarea
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                maxLength={300}
+                rows={3}
+                autoFocus
+                placeholder="e.g. Check birth year or add favorite memory"
+                className="w-full px-3 py-2 rounded-xl border border-[#E5E5E0] bg-white text-sm resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdd(false);
+                  setNoteText('');
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl border border-[#E5E5E0] bg-white text-xs font-medium text-[#57544F] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={noteText.trim().length < 2}
+                className="btn-disabled-clean min-h-[38px] px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer"
+              >
+                Save note
+              </button>
+            </div>
+          </form>
+        )}
+
+        {openItems.length > 0 && (
+          <div className="space-y-3">
+            {openItems.map((s) => (
+              <div key={s.id} className="p-3.5 rounded-xl border border-[#E5E5E0] bg-[#F7F7F5] space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#1C1917]">{s.personName}</span>
+                  <span className="text-[#66635E]">by {s.author}</span>
+                </div>
+                <p className="text-sm text-[#1C1917] leading-relaxed">{s.message}</p>
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onApprove(s.id)}
+                    className="min-h-[38px] px-3 py-1 rounded-xl bg-[#14532D] text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Add to Note
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDismiss(s.id)}
+                    className="min-h-[38px] px-3 py-1 rounded-xl border border-[#E5E5E0] bg-white text-xs text-[#66635E] cursor-pointer"
+                  >
+                    Skip
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </ModalFrame>
   );
 }

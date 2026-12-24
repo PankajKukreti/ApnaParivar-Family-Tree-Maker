@@ -90,9 +90,12 @@ import {
 import { getOwnerNewInboxCounts, isGenericTreeTitle, listMyShares } from './utils/shareStore';
 import {
   GoogleAuthExpiredError,
+  fetchSpreadsheetMetadata,
+  findAppSpreadsheet,
   loadSavedSheetLink,
   loadTreeFromSheetTab,
   peekTabLastUpdated,
+  saveSheetLink,
 } from './utils/googleSheets';
 import { AppLang, loadAppLang, saveAppLang, t } from './utils/i18n';
 import { CanvasTool, TreeCanvas } from './components/TreeCanvas';
@@ -110,6 +113,7 @@ import {
 } from './components/Modals';
 import { GuidePage } from './components/GuidePage';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
+import { FestivalOverlay } from './components/FestivalOverlay';
 import { ShareLinkModal } from './components/ShareLinkModal';
 import { AvatarCircle } from './components/AvatarCircle';
 import { SpreadsheetImportModal } from './components/SpreadsheetImportModal';
@@ -131,7 +135,7 @@ import { StarterTreeWizardModal } from './components/StarterTreeWizardModal';
 import { MobileMenuDrawer } from './components/MobileMenuDrawer';
 
 /** Bump with every release so everyone can see which version is live (shown at the bottom of the ☰ Menu) */
-const APP_VERSION = 'v10.1 · 22 Dec 2026';
+const APP_VERSION = 'v11.0 · 24 Dec 2026';
 const DEFAULT_DOC_TITLE = 'ApnaParivar: Family Tree Maker — Free & Printable';
 
 type ActiveModal =
@@ -144,7 +148,7 @@ type ActiveModal =
   | { type: 'printPreview'; scope: 'full' | 'direct' }
   | { type: 'googleSheets' }
   | { type: 'quickAddSearch'; initialName: string }
-  | { type: 'familyTools'; tab: 'relationship' | 'dates' }
+  | { type: 'familyTools'; tab: 'relationship' | 'dates' | 'quiz' }
   | { type: 'suggestions' }
   | { type: 'spreadsheetImport' }
   | { type: 'starterWizard' }
@@ -250,6 +254,16 @@ export default function App() {
   } | null>(null);
   const [loadingRemoteSheet, setLoadingRemoteSheet] = useState(false);
   const [dismissedContinueSheet, setDismissedContinueSheet] = useState(false);
+  const [treeResetKey, setTreeResetKey] = useState(0);
+  const [checkingDriveOnSignIn, setCheckingDriveOnSignIn] = useState(false);
+  const [showNoDriveFoundNotice, setShowNoDriveFoundNotice] = useState(false);
+  const [foundDriveSheets, setFoundDriveSheets] = useState<{
+    spreadsheetId: string;
+    tabs: Array<{ sheetId: number; title: string; rowCount: number }>;
+  } | null>(null);
+  const [showBlankConfirm, setShowBlankConfirm] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const driveCheckedTokenRef = useRef<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -370,13 +384,39 @@ export default function App() {
     }
   }, [selectedId, showTapHint]);
 
+  const checkDriveForSavedTrees = useCallback(async (token: string) => {
+    if (!token || driveCheckedTokenRef.current === token) return;
+    driveCheckedTokenRef.current = token;
+    setCheckingDriveOnSignIn(true);
+    try {
+      const sheetId = await findAppSpreadsheet(token);
+      if (sheetId) {
+        const meta = await fetchSpreadsheetMetadata(token, sheetId);
+        if (meta && meta.tabs.length > 0) {
+          setFoundDriveSheets({ spreadsheetId: sheetId, tabs: meta.tabs });
+          setShowNoDriveFoundNotice(false);
+          return;
+        }
+      }
+      setShowNoDriveFoundNotice(true);
+    } catch {
+      // Quiet if Drive check fails (e.g. offline); user can open Google Sheets anytime
+    } finally {
+      setCheckingDriveOnSignIn(false);
+    }
+  }, []);
+
   useEffect(() => {
     const unsubscribe = initGoogleAuth((session) => {
       setGoogleUser(session?.user || null);
-      setGoogleToken(session?.accessToken || null);
+      const nextToken = session?.accessToken || null;
+      setGoogleToken(nextToken);
+      if (nextToken && isShowingSampleTree) {
+        void checkDriveForSavedTrees(nextToken);
+      }
     });
     return unsubscribe;
-  }, []);
+  }, [checkDriveForSavedTrees, isShowingSampleTree]);
 
   useEffect(() => {
     const onResize = () => setIsMobileViewport(window.innerWidth < 768);
@@ -470,13 +510,15 @@ export default function App() {
       modeTimerRef.current = window.setTimeout(() => {
         setRoleMode(nextMode);
         setModeTransition(null);
-        // Always recenter neatly when switching between Edit Mode and View only
+        // Always recenter neatly when switching between Edit and View mode
         if (!afterSwitch) {
           setRecenterNonce((n) => n + 1);
         }
-        showNotice(
-          customNotice || (nextMode === 'master' ? 'You are editing' : 'Switched to View only')
-        );
+        if (customNotice) {
+          showNotice(customNotice);
+        } else if (nextMode === 'guest') {
+          showNotice('Switched to View only');
+        }
         afterSwitch?.();
       }, 550);
     },
@@ -523,7 +565,14 @@ export default function App() {
     setRemovedToast(null);
     setRoleMode('guest');
     setShowSignOutConfirm(false);
+    setFoundDriveSheets(null);
+    setShowNoDriveFoundNotice(false);
+    setCheckingDriveOnSignIn(false);
+    driveCheckedTokenRef.current = null;
+    setFocusRequest(null);
     setData(cloneTree(SAMPLE_FAMILY_DATA));
+    setTreeResetKey((k) => k + 1);
+    setRecenterNonce((n) => n + 1);
     showNotice('Signed out · Showing example family');
   }, [showNotice]);
 
@@ -534,7 +583,7 @@ export default function App() {
       } else if (!googleUser && isShowingSampleTree) {
         setShowStartOwnPrompt(true);
       } else {
-        switchModeSmoothly('master', action, 'You are editing');
+        switchModeSmoothly('master', action);
       }
     },
     [roleMode, googleUser, isShowingSampleTree, switchModeSmoothly]
@@ -654,13 +703,23 @@ export default function App() {
     if (cleanTab && !isGenericTreeTitle(cleanTab)) {
       return composeTreeTitle(cleanTab);
     }
-    const eldest = Object.values(nextTree.people).sort((a, b) => a.birthOrder - b.birthOrder)[0];
-    if (eldest?.name) {
-      const parts = eldest.name.trim().split(/\s+/);
-      const surname = parts[parts.length - 1];
-      if (surname && surname.length >= 2) return composeTreeTitle(surname);
+    const gens = computeGenerations(nextTree);
+    const people = Object.values(nextTree.people);
+    const minGen = people.reduce((min, p) => Math.min(min, gens[p.id] ?? 99), 99);
+    const gen1 = people
+      .filter((p) => (gens[p.id] ?? 99) === minGen)
+      .sort((a, b) => (a.birthOrder ?? 0) - (b.birthOrder ?? 0));
+    // Only use surname from a Gen 1 ancestor whose name has 2+ words — never a single first name like "Aadi"
+    for (const root of gen1) {
+      const parts = (root.name || '').trim().split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) {
+        const surname = parts[parts.length - 1];
+        if (surname && surname.length >= 2 && !isUnknownName(surname)) {
+          return composeTreeTitle(surname);
+        }
+      }
     }
-    return nextTree.treeTitle || 'Family Tree';
+    return 'Family Tree';
   }, []);
 
   const handleLoadRemoteSheetLatest = async (spreadsheetId: string, tabName: string) => {
@@ -680,7 +739,11 @@ export default function App() {
       setFuture([]);
       setData(loadedTree);
       setCollapsedUnionIds(new Set());
+      setTreeResetKey((k) => k + 1);
+      setRecenterNonce((n) => n + 1);
       focusPerson(null);
+      saveSheetLink(spreadsheetId, tabName);
+      setFoundDriveSheets(null);
       setLastGoogleSavedSig(computeTreeSignature(loadedTree));
       setLastGoogleSavedAt(updatedAt || loadedTree.updatedAt || new Date().toISOString());
       setRemoteSheetUpdate(null);
@@ -1319,6 +1382,8 @@ export default function App() {
       setPast((h) => [...h.slice(-24), data]);
       setFuture([]);
       setData(parsed);
+      setTreeResetKey((k) => k + 1);
+      setRecenterNonce((n) => n + 1);
       focusPerson(null);
       setSaveError(null);
       showNotice('Saved copy restored');
@@ -1334,6 +1399,8 @@ export default function App() {
     // Big family imported: remind once to keep a backup (the tree lives only in this browser)
     if (Object.keys(nextTree.people).length >= BIG_FAMILY_SIZE) setShowBackupReminder(true);
     setCollapsedUnionIds(new Set());
+    setTreeResetKey((k) => k + 1);
+    setRecenterNonce((n) => n + 1);
     focusPerson(null);
     setSaveError(null);
     if (roleMode !== 'master') {
@@ -1347,6 +1414,7 @@ export default function App() {
     setFuture([]);
     setData(nextTree);
     setCollapsedUnionIds(new Set());
+    setTreeResetKey((k) => k + 1);
     focusPerson(null);
     setSaveError(null);
     setRoleMode('master');
@@ -1453,6 +1521,8 @@ export default function App() {
     setFuture([]);
     setData(cloneTree(SAMPLE_FAMILY_DATA));
     setCollapsedUnionIds(new Set());
+    setTreeResetKey((k) => k + 1);
+    setRecenterNonce((n) => n + 1);
     focusPerson(null);
     showNotice('Example family restored');
   };
@@ -1552,6 +1622,7 @@ export default function App() {
               namesOnly={namesOnly}
               onToggleNamesOnly={handleToggleNamesOnly}
               isRelayouting={isRelayouting}
+              treeResetKey={treeResetKey}
             />
 
             {/* Calm Centered Empty-Tree Welcome Card on Desktop */}
@@ -1689,8 +1760,19 @@ export default function App() {
               <div className="floating-pill rounded-full flex items-center px-3.5 h-11 gap-1.5">
                 <Search className="w-4 h-4 text-[#66635E] shrink-0" />
                 <input
-                  type="search"
-                  enterKeyHint="done"
+                  type="text"
+                  role="searchbox"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  name="apnaparivar-q-m"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   value={searchQuery}
                   onFocus={() => {
                     setSearchOpen(true);
@@ -1720,7 +1802,7 @@ export default function App() {
                     }
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
-                  aria-label="Search family members"
+                  aria-label="Filter family members"
                   className="w-full min-w-0 bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
                 {searchQuery && (
@@ -1895,27 +1977,31 @@ export default function App() {
                   <Plus className="w-4 h-4" />
                   <span>{t(lang, 'addFirst')}</span>
                 </button>
+              ) : isEditMode ? (
+                <div className="inline-flex items-center gap-1.5 pl-1">
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#14532D] whitespace-nowrap"
+                    aria-live="polite"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-[#14532D]" aria-hidden="true" />
+                    Editing
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => switchModeSmoothly('guest')}
+                    className="h-9 px-3 rounded-full bg-[#1C1917] text-white text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Done editing</span>
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
-                  onClick={() => switchModeSmoothly(isEditMode ? 'guest' : 'master')}
-                  className={`h-9 px-4 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500 ${
-                    isEditMode
-                      ? 'bg-[#1C1917] text-white'
-                      : 'bg-[#14532D] text-white'
-                  }`}
+                  onClick={() => switchModeSmoothly('master')}
+                  className="h-9 px-4 rounded-full bg-[#14532D] text-white text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500"
                 >
-                  {isEditMode ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{t(lang, 'done')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>{t(lang, 'editMode')}</span>
-                    </>
-                  )}
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit</span>
                 </button>
               )}
             </div>
@@ -2002,8 +2088,19 @@ export default function App() {
                 <Search className="w-4 h-4 text-[#66635E] shrink-0 mr-2.5" />
                 <input
                   ref={searchInputRef}
-                  type="search"
-                  enterKeyHint="done"
+                  type="text"
+                  role="searchbox"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  name="apnaparivar-q-d"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   value={searchQuery}
                   onFocus={() => setSearchOpen(true)}
                   onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
@@ -2025,7 +2122,7 @@ export default function App() {
                     }
                   }}
                   placeholder={t(lang, 'searchPlaceholder')}
-                  aria-label="Search family members"
+                  aria-label="Filter family members"
                   className="w-full bg-transparent text-[13.5px] text-[#1C1917] placeholder:text-[#8C8276] focus:outline-none select-text"
                 />
                 {searchQuery && (
@@ -2067,41 +2164,51 @@ export default function App() {
                     </div>
                   ) : (
                     <ul role="listbox" className="divide-y divide-[#F4F0E8] max-h-72 overflow-y-auto p-1.5">
-                      {searchResults.map((p) => (
-                        <li key={p.id}>
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSelectSearch(p.id)}
-                            className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center justify-between gap-2.5 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              <AvatarCircle person={p} size="xs" />
-                              <span className="min-w-0">
-                                <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
-                                  {p.isLate && (
-                                    <span
-                                      className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span className="truncate">{formatFullName(p)}</span>
-                                </span>
-                                {(p.nickname || p.hometown) && (
-                                  <span className="block text-[11px] text-[#78746E] truncate">
-                                    {p.nickname ? `“${p.nickname}”` : ''}
-                                    {p.nickname && p.hometown ? ' · ' : ''}
-                                    {p.hometown || ''}
+                      {searchResults.map((p) => {
+                        const cleanKey = normalizeSearchName(p.name);
+                        const hasSameName =
+                          Boolean(cleanKey) &&
+                          searchResults.filter((other) => normalizeSearchName(other.name) === cleanKey).length > 1;
+                        const relHint = getSearchRelationHint(data, p.id);
+                        const subParts = [relHint, p.nickname ? `“${p.nickname}”` : '', p.hometown || ''].filter(Boolean);
+                        return (
+                          <li key={p.id}>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSelectSearch(p.id)}
+                              className="w-full min-h-[48px] px-3 py-1.5 rounded-xl text-left hover:bg-[#F2F8F4] flex items-center justify-between gap-2.5 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <AvatarCircle person={p} size="xs" />
+                                <span className="min-w-0">
+                                  <span className="text-[13px] font-medium text-[#1C1917] flex items-center gap-1.5 truncate">
+                                    {p.isLate && (
+                                      <span
+                                        className="inline-block w-1.5 h-1.5 rounded-full bg-[#B95A5A] shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span className="truncate">{formatFullName(p)}</span>
                                   </span>
-                                )}
+                                  {subParts.length > 0 && (
+                                    <span
+                                      className={`block text-[11px] truncate ${
+                                        hasSameName && relHint ? 'text-[#14532D] font-medium' : 'text-[#78746E]'
+                                      }`}
+                                    >
+                                      {subParts.join(' · ')}
+                                    </span>
+                                  )}
+                                </span>
                               </span>
-                            </span>
-                            <span className="text-[10.5px] text-[#8C8276] shrink-0 hidden sm:inline">
-                              Enter
-                            </span>
-                          </button>
-                        </li>
-                      ))}
+                              <span className="text-[10.5px] text-[#8C8276] shrink-0 hidden sm:inline">
+                                Enter
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -2147,27 +2254,28 @@ export default function App() {
                     <Plus className="w-4 h-4" />
                     Add First Person
                   </button>
+                ) : isEditMode ? (
+                  <div className="inline-flex items-center gap-2 pl-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#14532D] whitespace-nowrap">
+                      <span className="w-2 h-2 rounded-full bg-[#14532D]" aria-hidden="true" />
+                      Editing
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => switchModeSmoothly('guest')}
+                      className="h-9 px-3.5 rounded-full bg-[#1C1917] text-white hover:bg-[#292524] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      Done editing
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => switchModeSmoothly(isEditMode ? 'guest' : 'master')}
-                    className={`h-9 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500 ${
-                      isEditMode
-                        ? 'bg-[#1C1917] text-white hover:bg-[#292524]'
-                        : 'bg-[#14532D] text-white hover:bg-[#166534]'
-                    }`}
+                    onClick={() => switchModeSmoothly('master')}
+                    className="h-9 px-4 rounded-full bg-[#14532D] text-white hover:bg-[#166534] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer smooth-500"
                   >
-                    {isEditMode ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Done Editing</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit Mode</span>
-                      </>
-                    )}
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit</span>
                   </button>
                 )}
 
@@ -2606,6 +2714,23 @@ export default function App() {
       {activeModal.type === 'suggestions' && (
         <SuggestionsModal
           suggestions={suggestions}
+          peopleOptions={Object.values(data.people)
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((p) => ({ id: p.id, name: formatFullName(p) }))}
+          onAddNote={(personId, _personName, message) => {
+            handleSubmitSuggestion(personId, 'You', message);
+            showNotice('Note added');
+          }}
+          onShareLink={() => {
+            if (!googleUser) {
+              triggerHighlightSignIn();
+              setMobileMenuOpen(true);
+              showNotice('Sign in with Google to share a view-only link');
+              return;
+            }
+            setInitialEditShareId(null);
+            setActiveModal({ type: 'shareLink' });
+          }}
           onApprove={handleApproveSuggestion}
           onDismiss={handleDismissSuggestion}
           onClose={() => setActiveModal({ type: 'none' })}
@@ -2655,6 +2780,7 @@ export default function App() {
             const res = await signInWithGoogle();
             setGoogleUser(res.user);
             setGoogleToken(res.accessToken);
+            if (res.accessToken) void checkDriveForSavedTrees(res.accessToken);
             return res.accessToken;
           }}
           onSignOut={() => {
@@ -2671,6 +2797,8 @@ export default function App() {
             setFuture([]);
             setData(nextTree);
             setCollapsedUnionIds(new Set());
+            setTreeResetKey((k) => k + 1);
+            setRecenterNonce((n) => n + 1);
             focusPerson(null);
             setLastGoogleSavedSig(computeTreeSignature(nextTree));
             setLastGoogleSavedAt(nextTree.updatedAt || new Date().toISOString());
@@ -2761,6 +2889,9 @@ export default function App() {
           setGoogleUser(res.user);
           setGoogleToken(res.accessToken);
           showNotice('Signed in with Google');
+          if (res.accessToken) {
+            await checkDriveForSavedTrees(res.accessToken);
+          }
         }}
         onGoogleSignOut={() => {
           setMobileMenuOpen(false);
@@ -2787,22 +2918,12 @@ export default function App() {
         onOpenQuickStart={() => setShowQuickStart(true)}
         onOpenGuide={() => setShowGuide(true)}
         onShareApp={() => void handleShareApp()}
-        onStartBlankTree={() => {
-          setPast((h) => [...h.slice(-24), data]);
-          setFuture([]);
-          setData({
-            treeTitle: 'Family Tree',
-            version: 1,
-            updatedAt: new Date().toISOString(),
-            people: {},
-            unions: {},
-          });
-          setCollapsedUnionIds(new Set());
-          focusPerson(null);
-          showNotice('Blank tree ready — Undo anytime');
-        }}
-        onResetSample={handleResetSample}
+        onStartBlankTree={() => setShowBlankConfirm(true)}
+        onResetSample={() => setShowResetConfirm(true)}
       />
+
+      {/* Lightweight automatic 3-day festival overlay (e.g. Christmas Dec 24–26, New Year Dec 31–Jan 2) */}
+      <FestivalOverlay />
 
       {/* Safe Non-Intrusive PWA Update Banner */}
       <PWAUpdateBanner onInstallAvailabilityChange={(fn) => setInstallAppFn(() => fn)} />
@@ -2966,11 +3087,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void performSignOutCleanup()}
-                className={`w-full h-11 rounded-2xl text-sm font-semibold cursor-pointer ${
-                  hasUnsavedSheetChanges
-                    ? 'border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
-                    : 'bg-[#1C1917] text-white hover:bg-[#292524]'
-                }`}
+                className="w-full h-11 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2] text-sm font-semibold cursor-pointer transition-colors"
               >
                 Sign out &amp; reset
               </button>
@@ -2982,6 +3099,217 @@ export default function App() {
                 Cancel
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Calm pause overlay while checking Google Drive right after Sign-In */}
+      {checkingDriveOnSignIn && (
+        <div
+          className="fixed inset-0 z-[76] bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-3">
+            <div className="w-9 h-9 mx-auto rounded-full border-2 border-[#14532D]/20 border-t-[#14532D] animate-spin" />
+            <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+              Checking your Google Drive…
+            </h2>
+            <p className="text-xs text-[#66635E] leading-relaxed">
+              Looking for any saved family tree in your Google Sheets.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Calm notice when Google Drive check finds NO saved family tree yet */}
+      {showNoDriveFoundNotice && !checkingDriveOnSignIn && !foundDriveSheets && (
+        <div
+          className="fixed inset-0 z-[76] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowNoDriveFoundNotice(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                No saved tree found yet
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                No saved family tree found on your Google Drive yet — syncing hasn&rsquo;t started.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNoDriveFoundNotice(false);
+                  setActiveModal({ type: 'googleSheets' });
+                }}
+                className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+              >
+                Open Google Sheets
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNoDriveFoundNotice(false)}
+                className="w-full h-10 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#44403C] text-xs font-medium cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered confirmation popup for Start Blank Tree */}
+      {showBlankConfirm && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowBlankConfirm(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                Start a blank tree?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                This clears the cards on screen so you can start fresh. You can tap Undo anytime.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBlankConfirm(false);
+                  setPast((h) => [...h.slice(-24), data]);
+                  setFuture([]);
+                  setData({
+                    treeTitle: 'Family Tree',
+                    version: 1,
+                    updatedAt: new Date().toISOString(),
+                    people: {},
+                    unions: {},
+                  });
+                  setCollapsedUnionIds(new Set());
+                  setTreeResetKey((k) => k + 1);
+                  setRecenterNonce((n) => n + 1);
+                  focusPerson(null);
+                  showNotice('Blank tree ready — Undo anytime');
+                }}
+                className="w-full h-11 rounded-2xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+              >
+                Clear &amp; start blank
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBlankConfirm(false)}
+                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered confirmation popup for Reset to Example */}
+      {showResetConfirm && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowResetConfirm(false)}
+        >
+          <div
+            className="w-full max-w-xs bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-semibold text-[#1C1917]">
+                Replace with example?
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                This replaces the current cards with the sample family. You can tap Undo anytime.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowResetConfirm(false);
+                  handleResetSample();
+                }}
+                className="w-full h-11 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#991B1B] text-sm font-semibold cursor-pointer"
+              >
+                Yes, restore example
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="w-full h-11 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#1C1917] text-sm font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clean prompt when saved family tree(s) are found in Google Drive after Sign-In */}
+      {foundDriveSheets && !checkingDriveOnSignIn && (
+        <div
+          className="fixed inset-0 z-[76] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setFoundDriveSheets(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white rounded-3xl border border-[#E5E5E0] shadow-xl p-6 text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2 className="font-display text-xl font-semibold text-[#1C1917]">
+                {foundDriveSheets.tabs.length === 1
+                  ? 'We found your family tree'
+                  : `We found ${foundDriveSheets.tabs.length} saved family trees`}
+              </h2>
+              <p className="text-xs text-[#66635E] leading-relaxed">
+                Do you want to load your saved tree from Google Drive, or stay on the example family for now?
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 max-h-56 overflow-y-auto">
+              {foundDriveSheets.tabs.map((tab, idx) => (
+                <button
+                  key={tab.sheetId}
+                  type="button"
+                  disabled={loadingRemoteSheet}
+                  onClick={() => void handleLoadRemoteSheetLatest(foundDriveSheets.spreadsheetId, tab.title)}
+                  className={`w-full min-h-[44px] px-4 py-2.5 rounded-2xl text-sm font-semibold cursor-pointer transition-colors disabled:opacity-60 ${
+                    idx === 0
+                      ? 'bg-[#14532D] hover:bg-[#166534] text-white shadow-xs'
+                      : 'bg-[#F2F8F4] hover:bg-[#E5F1E9] border border-[#14532D]/25 text-[#14532D]'
+                  }`}
+                >
+                  {loadingRemoteSheet ? 'Loading…' : `Load “${tab.title}”`}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setFoundDriveSheets(null)}
+              className="w-full h-10 rounded-2xl border border-[#D4D4CE] bg-white hover:bg-[#F5F5F1] text-[#44403C] text-xs font-medium cursor-pointer"
+            >
+              Keep example family for now
+            </button>
           </div>
         </div>
       )}
