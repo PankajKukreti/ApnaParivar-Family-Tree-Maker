@@ -6,7 +6,7 @@ import {
   TitlePrefix,
 } from '../types/family';
 import { generateId, sanitizeText } from './storage';
-import { normalizeSearchName } from './lineage';
+import { isUnknownName, normalizeSearchName } from './lineage';
 
 export interface ParsedSpreadsheetRow {
   rowNumber: number;
@@ -332,10 +332,11 @@ export function buildTreeFromSpreadsheetRows(
     fallbackGender: Gender,
     fallbackTitle: TitlePrefix
   ): string => {
+    const unknown = isUnknownName(rawName);
     const key = normalizeSearchName(rawName);
-    if (idByKey[key]) return idByKey[key];
+    if (!unknown && key && idByKey[key]) return idByKey[key];
     const id = generateId('p');
-    idByKey[key] = id;
+    if (!unknown && key) idByKey[key] = id;
     people[id] = {
       id,
       title: fallbackTitle,
@@ -363,18 +364,19 @@ export function buildTreeFromSpreadsheetRows(
 
   // Pass 1: Create all explicit rows first so details & gender are exact
   active.forEach((r, idx) => {
+    const unknown = isUnknownName(r.name);
     const key = normalizeSearchName(r.name);
     const no = (r.personNo || '').trim();
-    if (!no || idByNo[no]) {
-      // Old behaviour for rows without a No.: same name = same person
-      if (idByKey[key]) {
+    if (!unknown && (!no || idByNo[no])) {
+      // Old behaviour for rows without a No.: same real name = same person
+      if (key && idByKey[key]) {
         rowIdOf.set(r, idByKey[key]);
         return;
       }
     }
     const id = generateId('p');
     if (no && !idByNo[no]) idByNo[no] = id;
-    if (!idByKey[key]) idByKey[key] = id; // first person with this name answers name links
+    if (!unknown && key && !idByKey[key]) idByKey[key] = id; // first real person with this name answers name links
     rowIdOf.set(r, id);
     people[id] = {
       id,

@@ -140,10 +140,12 @@ export function t(lang: AppLang, key: I18nKey): string {
 }
 
 /** Anti-scrape mailto builder — only constructs address on click */
-export function openFeedbackEmail(): void {
+export function openFeedbackEmail(category?: string, note?: string): void {
   const user = 'pdygsp';
   const domain = 'gmail.com';
-  const subject = encodeURIComponent('ApnaParivar feedback');
-  const body = encodeURIComponent('Hi Pankaj,\n\nHere is my feedback for ApnaParivar:\n\n');
+  const tag = category ? ` (${category.charAt(0).toUpperCase()}${category.slice(1)})` : '';
+  const subject = encodeURIComponent(`ApnaParivar feedback${tag}`);
+  const detail = note && note.trim() ? `${note.trim()}\n\n` : '\n\n';
+  const body = encodeURIComponent(`Hi Pankaj,\n\nHere is my feedback for ApnaParivar:\n\n${detail}`);
   window.location.href = `mailto:${user}@${domain}?subject=${subject}&body=${body}`;
 }

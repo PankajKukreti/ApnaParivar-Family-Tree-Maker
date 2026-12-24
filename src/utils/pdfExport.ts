@@ -25,16 +25,49 @@ export function getPdfFilename(data: FamilyTreeData, lineOfName: string | null, 
   const name = sanitizePdfFilename(getPdfTitle(data, lineOfName).replace(/'s line$/, 's line'));
   return paper === 'a3' ? name.replace(/\.pdf$/, '-A3.pdf') : name;
 }
-/** Generate a fresh random easy-to-read password for PDF protection */
-export function generatePdfPassword(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const rnd = crypto.getRandomValues(new Uint8Array(8));
+/** Strong random internal password used only to block editing/copying of exported PDFs */
+function generateStrongOwnerPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const rnd = crypto.getRandomValues(new Uint8Array(16));
   let s = '';
-  for (let i = 0; i < rnd.length; i++) {
-    s += chars[rnd[i] % chars.length];
-    if (i === 3) s += '-';
-  }
+  for (let i = 0; i < rnd.length; i++) s += chars[rnd[i] % chars.length];
   return `AP-${s}`;
+}
+
+/** Generate a short, easy-to-remember 5–6 character PDF code (e.g. PAN92 or PAN26) */
+export function generatePdfPassword(
+  hintName?: string | null,
+  birthDate?: string | null,
+  variant = 0
+): string {
+  const cleanedName = (hintName || '')
+    .replace(/\b(mr|mrs|miss|ms|dr|late|shri|smt|prof)\.?\s+/gi, '')
+    .replace(/[^a-zA-Z]/g, '')
+    .toUpperCase();
+  const base3 = (cleanedName.slice(0, 3) || 'FAM').padEnd(3, 'X');
+  const base4 = (cleanedName.slice(0, 4) || 'FAM').slice(0, 4);
+
+  const curYear = String(new Date().getFullYear()).slice(-2);
+  const birthYearMatch = (birthDate || '').match(/\b(1[89]\d{2}|20\d{2})\b/);
+  const birthYY = birthYearMatch ? birthYearMatch[1].slice(-2) : null;
+  const dmMatch = (birthDate || '').match(/\b(\d{1,2})[/-](\d{1,2})\b/);
+  const birthDD = dmMatch ? dmMatch[1].padStart(2, '0') : null;
+
+  const presets: string[] = [];
+  if (birthYY) presets.push(`${base3}${birthYY}`);
+  presets.push(`${base3}${curYear}`);
+  if (birthDD && birthYY) presets.push(`${base3}${birthDD}`);
+  if (base4.length === 4) presets.push(`${base4}${birthYY || curYear}`);
+
+  const uniquePresets = Array.from(new Set(presets));
+  if (variant < uniquePresets.length) {
+    return uniquePresets[variant];
+  }
+
+  // After cycling the memorable presets, append 2 easy digits to the first 3 letters
+  const rnd = crypto.getRandomValues(new Uint8Array(2));
+  const twoDigits = `${rnd[0] % 10}${rnd[1] % 10}`;
+  return `${base3}${twoDigits}`;
 }
 
 /** Live app address (used for the header link and the QR code) */
@@ -189,7 +222,8 @@ function buildEditorialRows(
     };
   });
 
-  const selectedPerson = selection.selectedId ? data.people[selection.selectedId] : null;
+  const selectedPerson =
+    scope === 'direct' && selection.selectedId ? data.people[selection.selectedId] : null;
   const pdfTitle = getPdfTitle(data, selectedPerson ? selectedPerson.name : null);
 
   return { pdfTitle, rows, totalCount: includedIds.length };
@@ -272,7 +306,7 @@ export async function buildFamilyTreePdf(
   }
 
   // Always lock editing & copying while keeping printing allowed; optionally require an open password.
-  const ownerPassword = generatePdfPassword() + '-' + generatePdfPassword();
+  const ownerPassword = generateStrongOwnerPassword();
   const userPassword = (pdfPassword || '').trim();
   const doc = new jsPDF({
     orientation: 'landscape',

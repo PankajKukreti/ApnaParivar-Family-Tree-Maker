@@ -418,6 +418,24 @@ export function savePinnedPersonId(personId: string | null, scope = 'main'): voi
   }
 }
 
+/** Remembers the owner's last-used PDF open code on this device only (never synced online) */
+const LAST_PDF_PASSWORD_KEY = 'family_tree_v1_last_pdf_pw';
+export function loadLastPdfPassword(): string {
+  try {
+    return localStorage.getItem(LAST_PDF_PASSWORD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+export function saveLastPdfPassword(pw: string): void {
+  try {
+    const clean = pw.trim().slice(0, 64);
+    if (clean) localStorage.setItem(LAST_PDF_PASSWORD_KEY, clean);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Lightweight fingerprint to detect whether the tree changed since the last share update */
 export function computeTreeSignature(tree: { treeTitle?: string; people: Record<string, unknown>; unions: Record<string, unknown>; updatedAt?: string }): string {
   const peopleCount = Object.keys(tree.people).length;
@@ -464,6 +482,7 @@ export function clearPrivateStorageKeys(): void {
     STORAGE_KEYS.DRAFT,
     STORAGE_KEYS.LAST_SELECTED,
     PREPARED_FOR_KEY,
+    LAST_PDF_PASSWORD_KEY,
     SHARE_META_KEY,
     'family_tree_v1_google_sheet_id',
     'family_tree_v1_google_sheet_tab',
