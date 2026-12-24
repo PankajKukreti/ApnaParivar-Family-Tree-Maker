@@ -48,6 +48,8 @@ import { downloadFamilyTreePng } from '../utils/pngExport';
 import { TreeCanvas } from './TreeCanvas';
 import { MobileTreeView } from './MobileTreeView';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
+import { PWAUpdateBanner } from './PWAUpdateBanner';
+import { APP_VERSION } from '../version';
 import { ModalFrame, PrintPreviewModal } from './Modals';
 
 const noop = () => undefined;
@@ -324,6 +326,9 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
     setSearchOpen(false);
     setQuery('');
     if (isMobile) {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       // Mobile search ONLY scrolls to & highlights the name — never pops up the comment box!
       setSelectedId(personId);
       setShowProfileCard(false);
@@ -491,7 +496,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
                 <button
                   type="button"
                   onClick={() => void signOutGoogle()}
-                  className="inline-flex items-center gap-1 text-[11px] text-[#57544F] hover:text-[#1C1917] shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-semibold text-[#991B1B] shrink-0 cursor-pointer transition-colors"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Switch
@@ -539,7 +544,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
           <button
             type="submit"
             disabled={!password.trim() || checking || !emailAuthorized}
-            className="w-full min-h-[44px] rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+            className="btn-disabled-clean w-full min-h-[44px] rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
           >
             {checking ? 'Opening…' : 'Open family tree'}
           </button>
@@ -677,8 +682,11 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
-              name="apnaparivar-share-filter"
+              name="apnaparivar-q-s"
               data-lpignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               value={query}
               onFocus={() => setSearchOpen(true)}
               onBlur={() => window.setTimeout(() => setSearchOpen(false), 180)}
@@ -687,7 +695,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
                 setSearchOpen(true);
               }}
               placeholder="Search a name…"
-              aria-label="Search a name"
+              aria-label="Filter family members"
               className="w-full bg-transparent text-sm focus:outline-none select-text"
             />
             {query && (
@@ -994,6 +1002,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         mode="viewer"
+        appVersion={APP_VERSION}
         isEditMode={false}
         hasPinnedMe={Boolean(validPinnedMeId)}
         pinnedMeName={validPinnedMeId ? data.people[validPinnedMeId]?.name : null}
@@ -1011,6 +1020,8 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
         onLockViewer={handleLockViewer}
         onShareApp={() => void handleShareApp()}
       />
+
+      <PWAUpdateBanner />
 
       {/* Download password */}
       {askDownloadPw && (
@@ -1049,7 +1060,7 @@ export function SharedTreeViewer({ shareId }: { shareId: string }) {
             <button
               type="submit"
               disabled={!downloadPw.trim()}
-              className="min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+              className="btn-disabled-clean min-h-[44px] px-5 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white text-sm font-semibold cursor-pointer"
             >
               Continue
             </button>
