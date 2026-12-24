@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
-const BUILD_STAMP = `v11.0-${Date.now()}`;
+const BUILD_STAMP = `v11.4-${Date.now()}`;
 
 export default defineConfig(() => {
   return {
@@ -24,7 +24,7 @@ export default defineConfig(() => {
           if (!fs.existsSync(distDir)) return;
           fs.writeFileSync(
             path.join(distDir, 'version.json'),
-            JSON.stringify({ buildId: BUILD_STAMP, version: 'v11.0 · 24 Dec 2026', builtAt: new Date().toISOString() }),
+            JSON.stringify({ buildId: BUILD_STAMP, version: 'v11.4 · 24 Dec 2026', builtAt: new Date().toISOString() }),
             'utf8'
           );
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
